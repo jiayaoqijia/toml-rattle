@@ -1,0 +1,39 @@
+-- Copyright 2026 The itoa-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Digits
+pub mod Integers
+pub mod Text
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub from Rattle.itoa.crate.proofs.Digits use
+    digits-put_four-returns,
+    digits-put_minus-returns-clause-spells,
+    digits-put_two-returns,
+    digits-spell-returns-clause-spells,
+    digits-spell-returns-then-rest-ge10-clause-spells,
+    digits-spell_wide-loop-rest-init,
+    digits-spell_wide-loop-rest-preserved
+pub from Rattle.itoa.crate.proofs.Integers use
+    impl-Buffer-format-from_utf8_unchecked-requires,
+    impl-Buffer-format-returns-clause-text,
+    impl-Integer-for-i128-write-put_minus-requires,
+    impl-Integer-for-i16-write-put_minus-requires,
+    impl-Integer-for-i16-write-returns,
+    impl-Integer-for-i32-write-put_minus-requires,
+    impl-Integer-for-i32-write-returns,
+    impl-Integer-for-i64-write-put_minus-requires,
+    impl-Integer-for-i64-write-returns,
+    impl-Integer-for-i8-write-put_minus-requires,
+    impl-Integer-for-i8-write-returns,
+    impl-Integer-for-isize-write-put_minus-requires,
+    impl-Integer-for-isize-write-returns,
+    impl-Integer-for-u128-write-returns,
+    impl-Integer-for-u16-write-returns,
+    impl-Integer-for-u32-write-returns,
+    impl-Integer-for-u64-write-returns,
+    impl-Integer-for-u8-write-returns,
+    impl-Integer-for-usize-write-returns

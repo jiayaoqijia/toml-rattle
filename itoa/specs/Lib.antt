@@ -1,0 +1,28 @@
+-- Copyright 2026 The itoa-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What the decimal text of an integer is. A text is the list of its bytes.
+
+from Prim.Native.Nat use suc, ℕ
+from Rattle.core.specs.Numbers.Decimal use AreDigits, value_after
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use ◌≡◌
+
+-- `0` is 48 and `-` is 45. `digit n` is `48 + n`, and `of_natural` computes a text from a number.
+pub from Rattle.core.specs.Numbers.Decimal use digit, minus, of_natural
+pub from Rattle.core.specs.Numbers.Decimal use of_integer as decimal_text
+
+-- One or more digits, `0` to `9`, that read as the number in base ten, with no zero in front.
+abbrev pub IsNatural : (n : ℕ) (text : List ℕ) → Type 0
+IsNatural n text =
+    (text ≢ [])
+    × AreDigits text
+    × (value_after 0 text ≡ n)
+    × ((rest : List ℕ) → text ≡ digit 0 ∷ rest → rest ≡ [])
+
+-- A negative integer has a minus sign and then the text of its size. `negsuc n` is `-(n + 1)`.
+abbrev pub IsDecimal : (z : ℤ) (text : List ℕ) → Type 0
+IsDecimal (pos n) text = IsNatural n text
+IsDecimal (negsuc n) text = (digits : List ℕ) × (text ≡ minus ∷ digits) × IsNatural (suc n) digits

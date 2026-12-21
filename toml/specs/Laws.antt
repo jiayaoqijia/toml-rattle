@@ -1,0 +1,60 @@
+-- Copyright 2026 The toml-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from Prim.Native.Nat use suc
+from RattleGenerated.Prelude use
+    Bool, None, Some, [], false, pos, true, ℕ, ℤ, ◌*◌, ◌+◌, ◌^◌, ◌∷◌, ◌≡◌,
+    ◌<◌, ◌≤ℤ◌, ◌⊎◌, inl, inr, refl
+from Rattle.toml.specs use Bytes, digit, scan, decimal, signed, parse, IsDecimal
+from Rattle.core.specs.Numbers.Decimal use AreDigits, value_after
+from Rattle.itoa.specs use IsNatural
+from RattleIntegers.Integer use negsuc
+from RattleIntegers.Proofs.Integer use integers
+from std.Path use ap, ◌∙◌
+
+-- No suffix can make a prefix above the largest allowed magnitude fit again.
+pub overflow : (neg : Bool) (base n : ℕ) (prev : Bool) (xs : Bytes)
+    → (base ≡ 2 ⊎ base ≡ 8 ⊎ base ≡ 10 ⊎ base ≡ 16) → 2 ^ 63 < n
+    → scan neg base n prev xs ≡ None
+overflow neg base n prev [] radix big = grind
+overflow neg base n prev (b ∷ bs) radix big =
+    let more : 2 ^ 63 < n * base + digit b = grind only (radix, big) in
+    grind (overflow neg base n false bs radix big,
+        overflow neg base (n * base + digit b) true bs radix more)
+
+-- Reading canonical decimal digits from a running value.
+pub rest : (neg : Bool) (n : ℕ) (xs : Bytes) → AreDigits xs →
+    scan neg 10 n true xs ≡ signed neg (value_after n xs)
+rest neg n [] _ = refl
+rest neg n (b ∷ bs) ds =
+    grind (ds.0, rest neg (n * 10 + digit b) bs ds.1)
+
+pub numeral : (neg : Bool) (n : ℕ) (xs : Bytes) → IsNatural n xs →
+    decimal neg xs ≡ signed neg n
+numeral _ _ [] ok = absurd (ok.0 refl)
+numeral neg n (b ∷ bs) ok =
+    let cases : (b ≡ 48) ⊎ (48 < b) = omega only ok.1.0 in
+    elim cases [
+      | inl zeroish ↦
+          let end = ok.3 bs (grind only zeroish) in
+          grind only (zeroish, end, ok.2, integers)
+      | inr above ↦
+          grind only (ok.1.0, above, ok.2, rest neg (0 * 10 + digit b) bs ok.1.1)
+    ]
+
+pub positive : (n : ℕ) (xs : Bytes) → IsNatural n xs → parse xs ≡ decimal false xs
+positive _ [] ok = absurd (ok.0 refl)
+positive n (b ∷ bs) ok =
+    let cases : (b ≡ 48) ⊎ (48 < b) = omega only ok.1.0 in
+    elim cases [
+      | inl zeroish ↦ grind only (zeroish, ok.3 bs (grind only zeroish))
+      | inr above ↦ grind only above
+    ]
+
+pub readback : (z : ℤ) (xs : Bytes) → IsDecimal z xs →
+    negsuc 9223372036854775807 ≤ℤ z → z ≤ℤ pos 9223372036854775807 →
+    parse xs ≡ Some z
+readback (pos n) xs ok low high =
+    positive n xs ok ∙ numeral false n xs ok ∙ (grind only (integers, high))
+readback (negsuc n) xs ok low high =
+    ap parse ok.1 ∙ numeral true (suc n) ok.0 ok.2 ∙ (grind only (integers, low))

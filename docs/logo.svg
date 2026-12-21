@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-labelledby="title">
+  <title id="title">Binary digits between brackets with a check mark</title>
+  <rect width="128" height="128" rx="28" fill="#16213a"/>
+  <g fill="none" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+    <path stroke="#4f6fa8" d="M32 29H21v67h11M96 29h11v36"/>
+    <g stroke="#7fa7ff">
+      <rect x="39" y="42" width="21" height="36" rx="10"/>
+      <path d="M73 49l10-7v31m-9 0h17"/>
+    </g>
+    <path stroke="#5fe3a1" d="M68 94l11 11 26-24"/>
+  </g>
+</svg>

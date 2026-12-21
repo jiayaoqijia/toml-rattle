@@ -1,0 +1,267 @@
+-- Copyright 2026 The itoa-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only AND Apache-2.0
+
+-- The text of an integer: there is one, it is UTF-8, and its length.
+-- `digits_are_text`, `number_is_text` and `drop_set` are from Rattle's own library (Apache-2.0).
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.core.specs.Numbers.Decimal
+from Rattle.core.specs.Numbers.Decimal use
+    AreDigits, ParsesInteger, digit, minus, of_integer, of_natural, value_after
+from Rattle.core.specs.Lemmas.Numbers.Decimal use is_numeral, last_digit, reads_integer, value_grows
+from Rattle.core.specs.Lemmas.Text.Str use test_ascii, test_out
+from Rattle.core.specs.Text.Str use is_utf8
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.itoa.specs use IsDecimal, IsNatural
+from RattleGenerated.Prelude use Ok, Result
+from RattleIntegers.Integer use magnitude, negsuc, pos, ℤ, ◌<ℤ◌, ◌≤ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from native.Bool use ltb
+from native.List use drop, drop_of_length-le, length, lengths, set
+from native.Nat use pow-suc
+from std.Bool use cond, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌, ◌≢◌, inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The text that the code writes is a right one
+
+starts_front : (front rest : List ℕ) (last first : ℕ)
+    → front ≢ []
+    → front ++ [ last ] ≡ first ∷ rest
+    → (others : List ℕ) × (front ≡ first ∷ others)
+starts_front [] _ _ _ some _ = absurd (some refl)
+starts_front (x ∷ others) _ _ first _ e = let same : x ≡ first = cc only e in (others, ap (λ it. it ∷ others) same)
+
+no_zero_first : (fuel n : ℕ) (rest : List ℕ)
+    → n ≤ fuel
+    → 0 < n
+    → of_natural n ≢ digit 0 ∷ rest
+no_zero_first zero _ _ small positive _ = absurd (omega only (small, positive))
+no_zero_first (suc fuel) n rest small positive e =
+    let cases : (n < 10) ⊎ (10 ≤ n) = omega in
+    elim cases [
+      | inl short ↦
+          let test : ltb n 10 ≡ true = grind_qf only short in
+          let whole : [ digit (n % 10) ] ≡ digit 0 ∷ rest = (sym (rw test at (last_digit n))) ∙ e in
+          let same : digit (n % 10) ≡ digit 0 = cc only whole in
+          omega only (same, short, positive)
+      | inr long ↦
+          let test : ltb n 10 ≡ false = grind_qf only long in
+          let whole : of_natural (n / 10) ++ [ digit (n % 10) ] ≡ digit 0 ∷ rest = (sym (rw test at (last_digit n))) ∙ e in
+          let earlier = starts_front (of_natural (n / 10)) rest _ _ (is_numeral (n / 10)).0 whole in
+          no_zero_first fuel (n / 10) earlier.0 (omega only (small, long)) (omega only long) earlier.1
+    ]
+
+pub is_natural : (n : ℕ) → IsNatural n (of_natural n)
+is_natural zero = let it = is_numeral zero in (it.0, it.1, it.2, λ rest e. cc only e)
+is_natural (suc n) =
+    let it = is_numeral (suc n) in
+    (it.0, it.1, it.2, λ rest e. absurd (no_zero_first (suc n) (suc n) rest (omega only) (omega only) e))
+
+pub is_decimal : (z : ℤ) → IsDecimal z (of_integer z)
+is_decimal (pos n) = is_natural n
+is_decimal (negsuc n) = (of_natural (suc n), refl, is_natural (suc n))
+
+-- ---- And the only one
+
+-- A text with a last byte, taken apart there.
+last_of : (byte : ℕ) (text : List ℕ) → (front : List ℕ) × (last : ℕ) × (byte ∷ text ≡ front ++ [ last ])
+last_of byte [] = ([], byte, refl)
+last_of byte (next ∷ text) =
+    let later = last_of next text in
+    (byte ∷ later.0, later.1, ap (λ it. byte ∷ it) later.2)
+
+value_of_last : (earlier : ℕ) (front : List ℕ) (last : ℕ)
+    → value_after earlier (front ++ [ last ]) ≡ value_after earlier front * 10 + (last - digit 0)
+value_of_last _ [] _ = refl
+value_of_last earlier (byte ∷ rest) last = value_of_last (earlier * 10 + (byte - digit 0)) rest last
+
+digits_apart : (front : List ℕ) (last : ℕ)
+    → AreDigits (front ++ [ last ])
+    → AreDigits front × (digit 0 ≤ last) × (last ≤ digit 9)
+digits_apart [] _ h = (tt, h.0.0, h.0.1)
+digits_apart (_ ∷ rest) last h = let later = digits_apart rest last h.1 in ((h.0, later.0), later.1, later.2)
+
+positive : (byte : ℕ) (rest : List ℕ)
+    → AreDigits (byte ∷ rest)
+    → byte ≢ digit 0
+    → 0 < value_after 0 (byte ∷ rest)
+positive byte rest h other =
+    let more : 0 < 0 * 10 + (byte - digit 0) =
+      let cases : (byte ≡ digit 0) ⊎ (digit 0 < byte) = omega only h.0 in
+      elim cases [ inl same ↦ absurd (other same) | inr above ↦ omega only above ] in
+    omega only (more, value_grows (0 * 10 + (byte - digit 0)) rest)
+
+length_back : (front : List ℕ) (last : ℕ) → length (front ++ [ last ]) ≡ suc (length front)
+length_back front last = grind only (lengths)
+
+none_empty : (rest : List ℕ) (last : ℕ) → rest ++ [ last ] ≢ []
+none_empty [] _ e = absurd (cc only e)
+none_empty (_ ∷ _) _ e = absurd (cc only e)
+
+-- `earlier` is the claim for the digits in front of the last.
+from_front : (front : List ℕ) (last n : ℕ)
+    → ((m : ℕ) → IsNatural m front → front ≡ of_natural m)
+    → AreDigits front
+    → value_after 0 front * 10 + (last - digit 0) ≡ n
+    → ((rest : List ℕ) → front ≡ digit 0 ∷ rest → rest ++ [ last ] ≡ [])
+    → digit 0 ≤ last
+    → last ≤ digit 9
+    → front ++ [ last ] ≡ of_natural n
+from_front [] last n _ _ value _ low high =
+    let number : last - digit 0 ≡ n = omega only value in
+    let small : ltb n 10 ≡ true = grind_qf only (number, low, high) in
+    let spelled : digit (n % 10) ≡ last = omega only (number, low, high) in
+    sym (rw (small, spelled) at (last_digit n))
+from_front (x ∷ rest) last n earlier digits value no_zero low high =
+    let other : x ≢ digit 0 = λ e. none_empty rest last (no_zero rest (ap (λ it. it ∷ rest) e)) in
+    let more = positive x rest digits other in
+    let tens : value_after 0 (x ∷ rest) ≡ n / 10 = omega only (value, low, high) in
+    let spelled : digit (n % 10) ≡ last = omega only (value, low, high) in
+    let long : ltb n 10 ≡ false = grind_qf only (value, more) in
+    let front_is : x ∷ rest ≡ of_natural (n / 10) =
+      earlier (n / 10) ((λ e. cc only e), digits, tens, λ others e. absurd (other (cc only e))) in
+    ap (λ it. it ++ [ last ]) front_is ∙ sym (rw (long, spelled) at (last_digit n))
+
+only_natural : (fuel n : ℕ) (text : List ℕ) → length text ≤ fuel → IsNatural n text → text ≡ of_natural n
+only_natural _ _ [] _ it = absurd (it.0 refl)
+only_natural zero _ (_ ∷ _) few _ = absurd (grind only (few, lengths))
+only_natural (suc fuel) n (byte ∷ after) few it =
+    let parts = last_of byte after in
+    let front = parts.0 in
+    let last = parts.1 in
+    let digits = digits_apart front last (subst AreDigits parts.2 it.1) in
+    let value : value_after 0 front * 10 + (last - digit 0) ≡ n =
+      sym (value_of_last 0 front last) ∙ ap (value_after 0) (sym parts.2) ∙ it.2 in
+    let fewer : length front ≤ fuel = omega only (few, ap length parts.2, length_back front last) in
+    parts.2 ∙ from_front front last n (λ m. only_natural fuel m front fewer) digits.0 value
+      (λ rest e. it.3 (rest ++ [ last ]) (parts.2 ∙ ap (λ it. it ++ [ last ]) e))
+      digits.1 digits.2
+
+pub text_is : (z : ℤ) (text : List ℕ) → IsDecimal z text → text ≡ of_integer z
+text_is (pos n) text it = only_natural (length text) n text (omega only) it
+text_is (negsuc n) text it =
+    it.1 ∙ ap (λ digits. minus ∷ digits) (only_natural (length it.0) (suc n) it.0 (omega only) it.2)
+
+-- No integer has two texts, so `IsDecimal` leaves the code no choice.
+pub one_text : (z : ℤ) (one other : List ℕ) → IsDecimal z one → IsDecimal z other → one ≡ other
+one_text z one other is_one is_other = text_is z one is_one ∙ sym (text_is z other is_other)
+
+-- A parser that does what Rattle's `str::parse` promises reads the integer back.
+pub parses_back : {Error : Type 0} (max : ℕ) (z : ℤ) (text : List ℕ) (result : Result ℤ Error)
+    → IsDecimal z text
+    → negsuc max ≤ℤ z
+    → z ≤ℤ pos max
+    → ParsesInteger max text result
+    → result ≡ Ok z
+parses_back _ z text _ is low high parses = reads_integer parses z (text_is z text is) low high
+
+-- ---- It is UTF-8
+
+digits_are_text : (fuel n : ℕ) (rest : List ℕ) → n ≤ fuel → is_utf8 (Decimal.digits_within fuel n ++ rest) ≡ is_utf8 rest
+digits_are_text zero n rest h = test_ascii (digit n) rest (omega only h)
+digits_are_text (suc fuel) n rest h =
+    let last = test_ascii (digit (n % 10)) rest (omega only) in
+    let earlier = digits_are_text fuel (n / 10) (digit (n % 10) ∷ rest) (omega only h) in
+    ap is_utf8 (append_assoc (cond (ltb n 10) [] (Decimal.digits_within fuel (n / 10))) [ digit (n % 10) ] rest)
+    ∙ grind_qf only (last, earlier)
+
+number_is_text : (n : ℕ) → is_utf8 (of_natural n) ≡ true
+number_is_text n = ap is_utf8 (sym (append-nil (of_natural n))) ∙ digits_are_text n n [] (omega only)
+
+pub integer_is_text : (z : ℤ) → IsUtf8 (of_integer z)
+integer_is_text (pos n) = test_out _ (number_is_text n)
+integer_is_text (negsuc n) = test_out _ (test_ascii minus (of_natural (suc n)) (omega only) ∙ number_is_text (suc n))
+
+-- ---- Its length
+
+short : (k n : ℕ) → n < 10 ^ suc k → length (of_natural n) ≤ suc k
+short zero n small =
+    let test : ltb n 10 ≡ true = grind_qf only small in
+    let only_last : of_natural n ≡ [ digit (n % 10) ] = rw test at (last_digit n) in
+    omega only (ap length only_last)
+short (suc k) n small =
+    let earlier = short k (n / 10) (omega only (small, pow-suc 10 (suc k))) in
+    let cases : (n < 10) ⊎ (10 ≤ n) = omega in
+    elim cases [
+      | inl few ↦
+          let test : ltb n 10 ≡ true = grind_qf only few in
+          let only_last : of_natural n ≡ [ digit (n % 10) ] = rw test at (last_digit n) in
+          omega only (ap length only_last)
+      | inr many ↦
+          let test : ltb n 10 ≡ false = grind_qf only many in
+          let whole : of_natural n ≡ of_natural (n / 10) ++ [ digit (n % 10) ] = rw test at (last_digit n) in
+          omega only (ap length whole, length_back (of_natural (n / 10)) (digit (n % 10)), earlier)
+    ]
+
+-- What each `write` promises: where the text is, and that it starts late enough for its length.
+abbrev pub Written : (z : ℤ) (longest start : ℕ) (buffer : List ℕ) → Type 0
+Written z longest start buffer = (drop start buffer ≡ of_integer z) × (start ≤ 40) × (40 ≤ start + longest)
+
+-- The text ends where the buffer does, so its length says where it starts.
+pub starts_late : (k n start : ℕ) (buffer : List ℕ)
+    → n < 10 ^ suc k
+    → length buffer ≡ 40
+    → drop start buffer ≡ of_natural n
+    → 40 ≤ start + suc k
+starts_late k n start buffer small size e =
+    let dropped : length (drop start buffer) ≡ 40 - start = grind only (lengths, size) in
+    omega only (short k n small, ap length e, dropped)
+
+nothing_after : (n : ℕ) (text old : List ℕ)
+    → length old ≡ 40
+    → text ≡ of_natural n ++ drop 40 old
+    → text ≡ of_natural n
+nothing_after n _ old size e =
+    let none : drop 40 old ≡ [] = drop_of_length-le old {i = 40} (omega only size) in
+    e ∙ ap (λ it. of_natural n ++ it) none ∙ append-nil (of_natural n)
+
+-- There is room for a sign.
+pub has_room : (k n start : ℕ) (old new : List ℕ)
+    → suc k < 40
+    → n < 10 ^ suc k
+    → length old ≡ 40
+    → length new ≡ 40
+    → drop start new ≡ of_natural n ++ drop 40 old
+    → 0 < start
+has_room k n start old new shorter small size_old size_new e =
+    omega only (shorter, starts_late k n start new small size_new (nothing_after n (drop start new) old size_old e))
+
+pub without_sign : (z : ℤ) (k start : ℕ) (old new : List ℕ)
+    → pos 0 ≤ℤ z
+    → magnitude z < 10 ^ suc k
+    → length old ≡ 40
+    → length new ≡ 40
+    → start < 40
+    → drop start new ≡ of_natural (magnitude z) ++ drop 40 old
+    → Written z (suc k) start new
+without_sign (pos n) k start old new _ small size_old size_new fits e =
+    let text = nothing_after n (drop start new) old size_old e in
+    (text, omega only fits, starts_late k n start new small size_new text)
+without_sign (negsuc _) _ _ _ _ positive _ _ _ _ _ = absurd (grind only (integers, positive))
+
+pub with_sign : (z : ℤ) (k start before : ℕ) (old new after : List ℕ)
+    → z <ℤ pos 0
+    → magnitude z < 10 ^ suc k
+    → length old ≡ 40
+    → length new ≡ 40
+    → start < 40
+    → drop start new ≡ of_natural (magnitude z) ++ drop 40 old
+    → drop before after ≡ minus ∷ drop start new
+    → before + 1 ≡ start
+    → Written z (suc (suc k)) before after
+with_sign (pos _) _ _ _ _ _ _ negative _ _ _ _ _ _ _ = absurd (grind only (integers, negative))
+with_sign (negsuc n) k start before old new after _ small size_old size_new fits e sign next =
+    let text = nothing_after (suc n) (drop start new) old size_old e in
+    let late = starts_late k (suc n) start new small size_new text in
+    (sign ∙ ap (λ it. minus ∷ it) text, omega only (fits, next), omega only (late, next))
+
+-- ---- Writes
+
+pub drop_set : (bytes : List ℕ) (index byte : ℕ)
+    → index < length bytes
+    → drop index (set bytes index byte) ≡ byte ∷ drop (index + 1) bytes
+drop_set [] _ _ h = absurd (grind only h)
+drop_set (_ ∷ _) zero _ _ = refl
+drop_set (_ ∷ rest) (suc index) byte h = grind only (drop_set rest index byte (grind only h))

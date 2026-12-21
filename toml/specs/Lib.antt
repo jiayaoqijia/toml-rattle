@@ -1,0 +1,52 @@
+-- Copyright 2026 The toml-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- TOML 1.1, Integer. An entire token, represented by its bytes.
+pub mod Laws
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, pos, true,
+    ℕ, ℤ, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌-ℤ◌, ◌^◌, ◌∷◌, ◌≡◌, ◌||◌
+pub from Rattle.itoa.specs use IsDecimal
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+-- A value outside every supported base marks a nondigit.
+abbrev pub digit : ℕ → ℕ
+digit b = cond (leb 48 b && leb b 57) (b - 48)
+          (cond (leb 65 b && leb b 70) (b - 55)
+          (cond (leb 97 b && leb b 102) (b - 87) 16))
+
+-- Convert the final mathematical magnitude to a signed 64-bit value.
+abbrev pub signed : Bool → ℕ → Option ℤ
+signed neg n = cond neg
+    (cond (leb n (2 ^ 63)) (Some (pos 0 -ℤ pos n)) None)
+    (cond (ltb n (2 ^ 63)) (Some (pos n)) None)
+
+-- prev says the preceding symbol was a digit. An underscore may only
+-- follow a digit. Another digit must follow it before the token ends.
+abbrev pub scan : Bool → ℕ → ℕ → Bool → Bytes → Option ℤ
+scan neg base n prev [] = cond prev (signed neg n) None
+scan neg base n prev (b ∷ bs) =
+    cond (eqb b 95) (cond prev (scan neg base n false bs) None)
+    (cond (ltb (digit b) base) (scan neg base (n * base + digit b) true bs) None)
+
+abbrev pub decimal : Bool → Bytes → Option ℤ
+decimal _ [] = None
+decimal neg (b ∷ bs) =
+    cond (eqb b 48) (cond (eqb (length bs) 0) (Some (pos 0)) None)
+         (scan neg 10 0 false (b ∷ bs))
+
+abbrev pub prefix : Bytes → Option ℤ
+prefix [] = Some (pos 0)
+prefix (b ∷ bs) =
+    cond (eqb b 120) (scan false 16 0 false bs)
+    (cond (eqb b 111) (scan false 8 0 false bs)
+    (cond (eqb b 98) (scan false 2 0 false bs) None))
+
+abbrev pub parse : Bytes → Option ℤ
+parse [] = None
+parse (b ∷ bs) =
+    cond (eqb b 48) (prefix bs)
+    (cond (eqb b 43) (decimal false bs)
+    (cond (eqb b 45) (decimal true bs) (decimal false (b ∷ bs))))

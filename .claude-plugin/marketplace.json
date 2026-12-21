@@ -1,0 +1,15 @@
+{
+  "name": "toml-rattle",
+  "owner": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "description": "Parse and print signed TOML integers with checked Rattle contracts.",
+  "plugins": [
+    {
+      "name": "toml-rattle",
+      "source": "./",
+      "description": "Parse and print signed TOML integers with checked Rattle contracts."
+    }
+  ]
+}

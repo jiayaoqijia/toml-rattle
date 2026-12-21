@@ -1,0 +1,27 @@
+// Copyright 2026 The toml-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+#![targets("x86_64-linux")]
+
+use toml::{from_slice, from_str, to_string};
+
+/// Compose both public operations on an arbitrary signed 64-bit integer.
+#[total]
+pub fn recover(n: i64) -> Option<i64>
+    ensures { result ≡ Some n }
+{
+    let text = to_string(n);
+    from_str(text.as_str())
+}
+
+#[unconfined]
+fn main() {
+    assert!(from_slice(b"0xDEAD_beef") == Some(3735928559));
+    assert!(from_str("-9_223_372_036_854_775_808") == Some(i64::MIN));
+    assert!(from_str("0o00755") == Some(493));
+    assert!(from_str("+0b1").is_none());
+    assert!(from_str("9223372036854775808").is_none());
+    assert!(recover(i64::MIN) == Some(i64::MIN));
+    let value = from_str("0b1111_1111").unwrap();
+    println!("{}", to_string(value));
+}

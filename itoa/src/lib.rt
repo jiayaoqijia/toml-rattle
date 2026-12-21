@@ -1,0 +1,116 @@
+// Copyright 2026 The itoa-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Integers as decimal text, proved to be the one right text of each.
+//!
+//! The interface is that of the Rust crate `itoa`. Nothing here panics, reads outside an array or
+//! overflows, and everything ends.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod digits;
+
+use digits::ROOM;
+use std::str;
+
+/// Room for the text of one integer, of any type.
+#[derive(Clone, Copy)]
+pub struct Buffer {
+    bytes: [u8; ROOM],
+}
+
+impl Buffer {
+    #[inline]
+    pub const fn new() -> Buffer {
+        Buffer { bytes: [0; ROOM] }
+    }
+
+    /// The decimal text of the integer, which lies in this buffer.
+    #[inline]
+    pub fn format<I: Integer>(&mut self, i: I) -> &str
+        ensures text { specs.IsDecimal (I-Integer.number i) result.now }
+        ensures short { length result.now ≤ I-Integer.MAX_STR_LEN }
+    {
+        let start = i.write(&mut self.bytes);
+        let whole: &[u8] = &self.bytes;
+        unsafe { str::from_utf8_unchecked(whole.split_at(start).1) }
+    }
+}
+
+impl Default for Buffer {
+    #[inline]
+    fn default() -> Buffer {
+        Buffer::new()
+    }
+}
+
+/// The integer types. Any other type that implements this has to prove the same of its texts.
+pub trait Integer: Copy {
+    /// The length of the longest text that an integer of this type has.
+    const MAX_STR_LEN: usize;
+
+    ghost number: { Self → ℤ };
+
+    /// Writes the text at the end of the buffer, and returns where it starts.
+    fn write(self, buffer: &mut [u8; ROOM]) -> usize
+        ensures spells { drop result buffer.new ≡ specs.decimal_text (number self) }
+        ensures fits { (result ≤ 40) × (40 ≤ result + MAX_STR_LEN) };
+}
+
+macro_rules! unsigned {
+    ($($T:ident $len:literal),*) => {$(
+        impl Integer for $T {
+            const MAX_STR_LEN: usize = $len;
+
+            ghost number = { λ n. pos n };
+
+            #[inline]
+            fn write(self, buffer: &mut [u8; ROOM]) -> usize {
+                digits::spell(buffer, ROOM, self as u64)
+            }
+        }
+    )*};
+}
+
+macro_rules! signed {
+    ($($T:ident $len:literal),*) => {$(
+        impl Integer for $T {
+            const MAX_STR_LEN: usize = $len;
+
+            ghost number = { λ z. z };
+
+            #[inline]
+            fn write(self, buffer: &mut [u8; ROOM]) -> usize {
+                let start = digits::spell(buffer, ROOM, self.unsigned_abs() as u64);
+                if self < 0 { digits::put_minus(buffer, start) } else { start }
+            }
+        }
+    )*};
+}
+
+unsigned!(u8 3, u16 5, u32 10, u64 20, usize 20);
+signed!(i8 4, i16 6, i32 11, i64 20, isize 20);
+
+impl Integer for u128 {
+    const MAX_STR_LEN: usize = 39;
+
+    ghost number = { λ n. pos n };
+
+    #[inline]
+    fn write(self, buffer: &mut [u8; ROOM]) -> usize {
+        digits::spell_wide(buffer, self)
+    }
+}
+
+impl Integer for i128 {
+    const MAX_STR_LEN: usize = 40;
+
+    ghost number = { λ z. z };
+
+    #[inline]
+    fn write(self, buffer: &mut [u8; ROOM]) -> usize {
+        let start = digits::spell_wide(buffer, self.unsigned_abs());
+        if self < 0 { digits::put_minus(buffer, start) } else { start }
+    }
+}

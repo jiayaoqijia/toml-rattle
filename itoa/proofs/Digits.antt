@@ -1,0 +1,188 @@
+-- Copyright 2026 The itoa-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only AND Apache-2.0
+
+-- The code writes the digits of a number from the last to the first.
+-- Most of this follows the proofs of Rattle's own library for the same functions (Apache-2.0).
+from RattleGenerated.Prelude use ThisTarget
+mod Digits {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Decimal use digit, minus, of_natural
+from Rattle.core.specs.Lemmas.Numbers.Decimal use last_digit
+from Rattle.itoa.crate.contracts {𝓁} use digits-PAIRS-value
+use Rattle.itoa.crate.needs {𝓁} as needs
+from Rattle.itoa.crate.proofs.Text use drop_set
+from native.Bool use eqb, ltb
+from native.List use drop, drop_of_length-le, get_elem?, lengths, set_comm
+from native.Nat use pow-add, pow-le-pow_right
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The table
+
+abbrev are_pairs : (n : ℕ) (bytes : List ℕ) → Bool
+are_pairs n (tens ∷ units ∷ rest) = eqb tens (digit (n / 10)) && eqb units (digit (n % 10)) && are_pairs (suc n) rest
+are_pairs _ _ = true
+
+pair_in : (first : ℕ) (bytes : List ℕ) (n tens units : ℕ)
+    → are_pairs first bytes ≡ true
+    → get_elem? bytes (2 * n) ≡ some tens
+    → get_elem? bytes (2 * n + 1) ≡ some units
+    → (tens ≡ digit ((first + n) / 10)) × (units ≡ digit ((first + n) % 10))
+pair_in _ [] _ _ _ _ e _ = absurd (cc only e)
+pair_in _ (_ ∷ []) n _ _ _ _ e =
+    let past : 2 * n + 1 ≡ suc (2 * n) = omega only in absurd (cc only (rw past at e))
+pair_in first (x ∷ y ∷ rest) zero tens units h e f = grind_qf only (h, e, f)
+pair_in first (_ ∷ _ ∷ rest) (suc n) tens units h e f =
+    let even : 2 * suc n ≡ suc (suc (2 * n)) = omega only in
+    let odd : 2 * suc n + 1 ≡ suc (suc (2 * n + 1)) = omega only in
+    let moved : first + suc n ≡ suc first + n = omega only in
+    rw moved (pair_in (suc first) rest n tens units (grind_qf only h) (rw even at e) (rw odd at f))
+
+pairs : are_pairs 0 digits-PAIRS-value.now ≡ true
+pairs = refl
+
+-- ---- More digits at the end
+
+one_more : (front d : ℕ) → 0 < front → d < 10 → of_natural (front * 10 + d) ≡ of_natural front ++ [ digit d ]
+one_more front d positive small =
+    let is_long : ltb (front * 10 + d) 10 ≡ false = grind_qf only positive in
+    let tens : (front * 10 + d) / 10 ≡ front = omega only small in
+    let units : (front * 10 + d) % 10 ≡ d = omega only small in
+    rw (is_long, tens, units) at (last_digit (front * 10 + d))
+
+two_more : (front n : ℕ) (rest : List ℕ)
+    → 0 < front
+    → n < 100
+    → of_natural front ++ (digit (n / 10) ∷ digit (n % 10) ∷ rest) ≡ of_natural (front * 100 + n) ++ rest
+two_more front n rest positive small =
+    let whole : front * 100 + n ≡ (front * 10 + n / 10) * 10 + n % 10 = omega only in
+    let tens = one_more front (n / 10) positive (omega only small) in
+    let units = one_more (front * 10 + n / 10) (n % 10) (omega only positive) (omega only) in
+    rw (whole, units, tens) (
+      sym (append_assoc (of_natural front) [ digit (n / 10) ] _)
+      ∙ sym (append_assoc (of_natural front ++ [ digit (n / 10) ]) [ digit (n % 10) ] rest))
+
+pub digits-put_two-returns : needs.digits-put_two-returns-goal
+digits-put_two-returns it =
+    let end = it.args.end in
+    let pair =
+      pair_in 0 digits-PAIRS-value.now it.args.number _ _ pairs
+        (rw it.at.is at it.element-value.is) (rw it.at.is at it.element-value-2.is) in
+    let next : end - 2 + 1 ≡ end - 1 = omega only it.requires in
+    let last : end - 1 + 1 ≡ end = omega only it.requires in
+    rw (it.end-buffer, set_comm it.args.buffer.old (end - 2) (end - 1) _ _ (omega only it.requires),
+      drop_set _ (end - 2) _ (grind lengths), next, drop_set _ (end - 1) _ (grind lengths), last)
+      (grind_qf only pair)
+
+pub digits-put_four-returns : needs.digits-put_four-returns-goal
+digits-put_four-returns it front positive =
+    let n = it.args.number in
+    let start : it.args.end - 4 ≡ it.args.end - 2 - 2 = omega only in
+    let whole : front * 10000 + n ≡ (front * 100 + n / 100) * 100 + n % 100 = omega only in
+    rw (start, it.put_two-2.ensures.value, it.put_two.ensures.value, whole) (
+      two_more front (n / 100) _ positive (omega only it.requires)
+      ∙ two_more (front * 100 + n / 100) (n % 100) _ (omega only positive) (omega only))
+
+pub digits-put_minus-returns-clause-spells : needs.digits-put_minus-returns-clause-spells-goal
+digits-put_minus-returns-clause-spells it =
+    let next : it.args.start - 1 + 1 ≡ it.args.start = omega only it.requires in
+    rw it.end-buffer (rw next at (drop_set it.args.buffer.old (it.args.start - 1) minus (grind lengths)))
+
+-- ---- The last digits of `spell`, after the loop
+
+two_pairs : (front n : ℕ) (rest : List ℕ)
+    → 0 < front
+    → of_natural front ++ (digit (n % 100 / 10) ∷ digit (n % 100 % 10) ∷ rest) ≡ of_natural (front * 100 + n % 100) ++ rest
+two_pairs front n rest positive = two_more front (n % 100) rest positive (omega only)
+
+pub digits-spell-returns-then-rest-ge10-clause-spells :
+    needs.digits-spell-returns-then-rest-ge10-clause-spells-goal
+digits-spell-returns-then-rest-ge10-clause-spells it =
+    let now = it.if-rest-ge100 in
+    let so_far : of_natural now.rest ++ drop now.start now.buffer
+        ≡ of_natural it.args.number ++ drop it.args.end it.args.buffer.old =
+      elim now.branch [
+        | inl way ↦
+            let rest = it.loop-rest.rest in
+            let after = drop it.loop-rest.start it.loop-rest.buffer in
+            let whole : rest / 100 * 100 + rest % 100 ≡ rest = omega only in
+            rw (way.rest-is, way.start-is, way.buffer-is, way.rest.is, way.start.is, way.put_two.ensures.value) (
+              (rw whole at (two_pairs (rest / 100) rest after (omega only way.if-rest-ge100.is)))
+              ∙ it.loop-rest.invariant.3)
+        | inr way ↦ rw (way.rest-is, way.start-is, way.buffer-is) it.loop-rest.invariant.3
+      ] in
+    let tens : of_natural (now.rest / 10) ≡ [ digit (now.rest / 10) ] =
+      let small : ltb (now.rest / 10) 10 ≡ true = grind_qf in
+      let same : now.rest / 10 % 10 ≡ now.rest / 10 = grind_qf in
+      rw (small, same) at (last_digit (now.rest / 10)) in
+    let is_long : ltb now.rest 10 ≡ false = grind_qf only it.if-rest-ge10.is in
+    rw (it.put_two-then-rest-ge10.ensures.value, ← so_far, last_digit now.rest, is_long, tens)
+
+pub digits-spell-returns-clause-spells : needs.digits-spell-returns-clause-spells-goal
+digits-spell-returns-clause-spells it =
+    let now = it.if-rest-ge100 in
+    let so_far : of_natural now.rest ++ drop now.start now.buffer
+        ≡ of_natural it.args.number ++ drop it.args.end it.args.buffer.old =
+      elim now.branch [
+        | inl way ↦
+            let rest = it.loop-rest.rest in
+            let after = drop it.loop-rest.start it.loop-rest.buffer in
+            let whole : rest / 100 * 100 + rest % 100 ≡ rest = omega only in
+            rw (way.rest-is, way.start-is, way.buffer-is, way.rest.is, way.start.is, way.put_two.ensures.value) (
+              (rw whole at (two_pairs (rest / 100) rest after (omega only way.if-rest-ge100.is)))
+              ∙ it.loop-rest.invariant.3)
+        | inr way ↦ rw (way.rest-is, way.start-is, way.buffer-is) it.loop-rest.invariant.3
+      ] in
+    let is_short : ltb now.rest 10 ≡ true = grind_qf only it.if-rest-ge10.is in
+    let same : now.rest % 10 ≡ now.rest = omega only it.if-rest-ge10.is in
+    let next : now.start - 1 + 1 ≡ now.start = grind_qf in
+    rw (it.end-buffer, drop_set now.buffer (now.start - 1) _ (grind lengths), next, ← so_far, last_digit now.rest,
+      is_short, same)
+
+-- ---- 128 bits
+
+pub digits-spell_wide-loop-rest-init : needs.digits-spell_wide-loop-rest-init-goal
+digits-spell_wide-loop-rest-init it =
+    (omega only, omega only, omega only it.ranges.number, grind (append-nil, drop_of_length-le, lengths))
+
+-- A number with few digits has few also without its last eight.
+eight_fewer : (end n : ℕ)
+    → n < 10 ^ end
+    → 10 ^ 8 ≤ n
+    → (8 < end) × n / 10 ^ 8 < 10 ^ (end - 8)
+eight_fewer end n small big =
+    let cases : (end ≤ 8) ⊎ (8 < end) = omega only in
+    elim cases [
+      | inl few ↦
+          let fits : 10 ^ end ≤ 10 ^ 8 = pow-le-pow_right (omega only) few in
+          absurd (omega only (small, big, fits))
+      | inr many ↦
+          let parted : 10 ^ end ≡ 10 ^ (end - 8) * 10 ^ 8 =
+            let whole : end ≡ end - 8 + 8 = omega only many in
+            ap (λ it. 10 ^ it) whole ∙ pow-add 10 (end - 8) 8 in
+          (many, omega only (small, parted))
+    ]
+
+pub digits-spell_wide-loop-rest-preserved : needs.digits-spell_wide-loop-rest-preserved-goal
+digits-spell_wide-loop-rest-preserved it =
+    let now = it.loop-rest in
+    let rest = now.rest in
+    let quotient = it.divide_by_eight_tens-quotient.result.0 in
+    let low = it.divide_by_eight_tens-quotient.result.1 in
+    let halves = it.divide_by_eight_tens-quotient.ensures.value in
+    let test : 18446744073709551615 < rest = it.loop-rest-test.is in
+    let fewer = eight_fewer now.end rest now.invariant.2 (omega only test) in
+    let some : 0 < quotient = omega only (halves.0, test) in
+    let start : now.end - 8 ≡ now.end - 4 - 4 = omega only in
+    let whole : (quotient * 10000 + low / 10000) * 10000 + low % 10000 ≡ rest = omega only halves in
+    let written : of_natural quotient ++ drop (now.end - 8) it.borrow-put_four-2.new
+        ≡ of_natural rest ++ drop now.end now.buffer =
+      rw start (it.put_four-2.ensures.value quotient some)
+      ∙ rw whole at (it.put_four.ensures.value (quotient * 10000 + low / 10000) (omega only some)) in
+    let less : quotient < 10 ^ (now.end - 8) = subst (λ it. it < 10 ^ (now.end - 8)) (sym halves.0) fewer.1 in
+    (omega only (it.end.is, now.invariant.0), omega only (it.end.is, fewer.0),
+      rw it.end.is less, rw it.end.is written ∙ now.invariant.3)

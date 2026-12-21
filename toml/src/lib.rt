@@ -1,0 +1,95 @@
+// Copyright 2026 The toml-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Complete, unpadded TOML integer tokens in the signed 64-bit range.
+#![targets("x86_64-linux")]
+#![total]
+
+fn digit(b: u8) -> u8
+    ensures { result ≡ specs.digit b }
+{
+    if b >= 48 && b <= 57 { return b - 48; }
+    if b >= 65 && b <= 70 { return b - 55; }
+    if b >= 97 && b <= 102 { return b - 87; }
+    16
+}
+
+fn signed(neg: bool, n: u64) -> Option<i64>
+    ensures { result ≡ specs.signed neg n }
+{
+    if neg {
+        if n > 9223372036854775808 { return None; }
+        return Some((0i128 - n as i128) as i64);
+    }
+    if n >= 9223372036854775808 { return None; }
+    Some(n as i64)
+}
+
+fn digits(neg: bool, base: u8, input: &[u8]) -> Option<i64>
+    requires { base ≡ 2 ⊎ base ≡ 8 ⊎ base ≡ 10 ⊎ base ≡ 16 }
+    ensures { result ≡ specs.scan neg base 0 false input.now }
+{
+    let mut n = 0u64;
+    let mut prev = false;
+    for &b in input {
+        if b == 95 {
+            if !prev { return None; }
+            prev = false;
+        } else {
+            let d = digit(b);
+            if d >= base { return None; }
+            let next = n as u128 * base as u128 + d as u128;
+            if next > 9223372036854775808 { return None; }
+            n = next as u64;
+            prev = true;
+        }
+    }
+    if !prev { return None; }
+    signed(neg, n)
+}
+
+fn decimal(neg: bool, input: &[u8]) -> Option<i64>
+    ensures { result ≡ specs.decimal neg input.now }
+{
+    let (b, bs) = input.split_first()?;
+    if *b == 48 {
+        if bs.is_empty() { return Some(0); }
+        return None;
+    }
+    digits(neg, 10, input)
+}
+
+fn prefix(rest: &[u8]) -> Option<i64>
+    ensures { result ≡ specs.prefix rest.now }
+{
+    let Some((b, bs)) = rest.split_first() else { return Some(0); };
+    if *b == 120 { return digits(false, 16, bs); }
+    if *b == 111 { return digits(false, 8, bs); }
+    if *b == 98 { return digits(false, 2, bs); }
+    None
+}
+
+/// Parse exactly one integer. Whitespace and comments are outside the token.
+pub fn from_slice(input: &[u8]) -> Option<i64>
+    ensures { result ≡ specs.parse input.now }
+{
+    let (b, bs) = input.split_first()?;
+    if *b == 48 { return prefix(bs); }
+    if *b == 43 { return decimal(false, bs); }
+    if *b == 45 { return decimal(true, bs); }
+    decimal(false, input)
+}
+
+pub fn from_str(input: &str) -> Option<i64>
+    ensures { result ≡ specs.parse input.now }
+{
+    from_slice(input.as_bytes())
+}
+
+/// Print the canonical decimal form. Parsing it recovers the original integer.
+pub fn to_string(value: i64) -> String
+    ensures decimal { specs.IsDecimal value result }
+    ensures reads { specs.parse result ≡ Some value }
+{
+    itoa::Buffer::new().format(value).to_string()
+}

@@ -1,0 +1,32 @@
+-- Copyright 2026 The itoa-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What each loop keeps, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Decimal use of_natural
+use Rattle.itoa.crate.given {𝓁} as asked_for
+from native.List use drop
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub digits-spell : asked_for.digits-spell-given
+digits-spell = record {
+  loop-rest = λ now. (now.start ≤ now.args.end)
+      × (0 < now.start)
+      × now.rest < 10 ^ now.start
+      × (of_natural now.rest ++ drop now.start now.buffer.old
+        ≡ of_natural now.args.number ++ drop now.args.end now.args.buffer.old);
+  loop-rest-measure = λ now. now.rest;
+}
+
+abbrev pub digits-spell_wide : asked_for.digits-spell_wide-given
+digits-spell_wide = record {
+  loop-rest = λ now. (now.end ≤ 40)
+      × (0 < now.end)
+      × now.rest < 10 ^ now.end
+      × (of_natural now.rest ++ drop now.end now.buffer.old ≡ of_natural now.args.number);
+  loop-rest-measure = λ now. now.rest;
+}

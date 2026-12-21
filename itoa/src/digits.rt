@@ -1,0 +1,120 @@
+// Copyright 2026 The itoa-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only AND Apache-2.0
+
+//! Decimal digits, written from the last to the first.
+//!
+//! `spell`, `put_four`, `put_two` and `divide_by_eight_tens` follow the code with which Rattle's own
+//! library shows integers (Apache-2.0).
+
+/// The longest text is that of the lowest `i128`: a sign and 39 digits.
+pub(crate) const ROOM: usize = 40;
+
+/// The two digits of each number below 100.
+const PAIRS: &[u8; 200] = b"\
+    0001020304050607080910111213141516171819\
+    2021222324252627282930313233343536373839\
+    4041424344454647484950515253545556575859\
+    6061626364656667686970717273747576777879\
+    8081828384858687888990919293949596979899";
+
+const HALF: u128 = 0x1_0000_0000_0000_0000;
+const QUARTER: u64 = 0x1_0000_0000;
+const EIGHT_TENS: u64 = 100_000_000;
+
+/// Writes the digits of the number before `end`, and returns where they start.
+#[inline]
+pub(crate) fn spell(buffer: &mut [u8; ROOM], end: usize, number: u64) -> usize
+    requires { (end ≤ 40) × (0 < end) × number < 10 ^ end }
+    ensures spells { drop result buffer.new ≡ specs.of_natural number ++ drop end buffer.old }
+    ensures fits { result < end }
+    ensures sized { length buffer.new ≡ 40 }
+{
+    let (mut start, mut rest) = (end, number);
+    while rest >= 10_000 {
+        put_four(buffer, start, rest % 10_000);
+        rest /= 10_000;
+        start -= 4;
+    }
+    if rest >= 100 {
+        put_two(buffer, start, rest % 100);
+        rest /= 100;
+        start -= 2;
+    }
+    if rest >= 10 {
+        put_two(buffer, start, rest);
+        return start - 2;
+    }
+    buffer[start - 1] = b'0' + rest as u8;
+    start - 1
+}
+
+/// The same for 128 bits, at the end of the buffer. Each step writes eight digits, until the rest
+/// fits 64 bits.
+#[inline]
+pub(crate) fn spell_wide(buffer: &mut [u8; ROOM], number: u128) -> usize
+    ensures spells { drop result buffer.new ≡ specs.of_natural number }
+    ensures fits { result < 40 }
+    ensures sized { length buffer.new ≡ 40 }
+{
+    let (mut end, mut rest) = (ROOM, number);
+    while rest > 0xffff_ffff_ffff_ffff {
+        let (quotient, low) = divide_by_eight_tens(rest);
+        put_four(buffer, end, low % 10_000);
+        put_four(buffer, end - 4, low / 10_000);
+        rest = quotient;
+        end -= 8;
+    }
+    spell(buffer, end, rest as u64)
+}
+
+/// Writes a minus sign before `start`, and returns where it is.
+#[inline]
+pub(crate) fn put_minus(buffer: &mut [u8; ROOM], start: usize) -> usize
+    requires { (0 < start) × (start ≤ 40) }
+    ensures spells { drop result buffer.new ≡ specs.minus ∷ drop start buffer.old }
+    ensures fits { result + 1 ≡ start }
+{
+    buffer[start - 1] = b'-';
+    start - 1
+}
+
+/// Four digits before `end`, with zeros in front.
+#[inline]
+fn put_four(buffer: &mut [u8; ROOM], end: usize, number: u64)
+    requires { (4 ≤ end) × (end ≤ 40) × number < 10000 }
+    ensures {
+        (front : ℕ) → 0 < front
+          → specs.of_natural front ++ drop (end - 4) buffer.new
+            ≡ specs.of_natural (front * 10000 + number) ++ drop end buffer.old
+    }
+{
+    put_two(buffer, end, number % 100);
+    put_two(buffer, end - 2, number / 100);
+}
+
+/// The same with two digits.
+#[inline]
+fn put_two(buffer: &mut [u8; ROOM], end: usize, number: u64)
+    requires { (2 ≤ end) × (end ≤ 40) × number < 100 }
+    ensures {
+        drop (end - 2) buffer.new
+          ≡ specs.digit (number / 10) ∷ specs.digit (number % 10) ∷ drop end buffer.old
+    }
+{
+    let at = 2 * number as usize;
+    buffer[end - 2] = PAIRS[at];
+    buffer[end - 1] = PAIRS[at + 1];
+}
+
+/// Long division, of a half and then of two quarters. It avoids dividing 128 bits, which is slow.
+#[inline]
+fn divide_by_eight_tens(value: u128) -> (u128, u64)
+    ensures { (result.0 ≡ value / 10 ^ 8) × (result.1 ≡ value % 10 ^ 8) }
+{
+    let high = (value >> 64) as u64;
+    let low = (value - high as u128 * HALF) as u64;
+    let middle = high % EIGHT_TENS * QUARTER + low / QUARTER;
+    let last = middle % EIGHT_TENS * QUARTER + low % QUARTER;
+    let quotient = (high / EIGHT_TENS) as u128 * HALF + (middle / EIGHT_TENS * QUARTER + last / EIGHT_TENS) as u128;
+    (quotient, last % EIGHT_TENS)
+}

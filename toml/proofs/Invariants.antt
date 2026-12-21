@@ -1,0 +1,13 @@
+-- Copyright 2026 The toml-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.toml.crate.given {𝓁} as ask
+from Rattle.toml.specs use scan
+from RattleGenerated.Prelude use false, ◌≡◌
+
+abbrev pub digits : ask.digits-given
+digits = record {
+    loop-b = λ now. scan now.neg now.base now.n now.prev now.b-iterator ≡ scan now.neg now.base 0 false now.input.now;
+}

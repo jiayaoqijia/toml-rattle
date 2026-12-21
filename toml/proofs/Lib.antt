@@ -1,0 +1,18 @@
+-- Copyright 2026 The toml-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget, true
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.toml.specs.Laws use overflow, readback
+use Rattle.toml.crate.needs {𝓁} as needs
+pub ruleset default_tactic = (auto)
+
+pub digits-returns-then-next-gt9223372036854775808 : needs.digits-returns-then-next-gt9223372036854775808-goal
+digits-returns-then-next-gt9223372036854775808 known =
+    grind (auto, overflow known.args.neg known.args.base known.next-2.result true known.borrow-next.new
+        known.requires known.if-next-gt9223372036854775808.is)
+
+pub to_string-returns-clause-reads : needs.to_string-returns-clause-reads-goal
+to_string-returns-clause-reads known =
+    grind (auto, readback known.args.value known.format.result.now known.format.ensures.text)

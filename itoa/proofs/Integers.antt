@@ -1,0 +1,238 @@
+-- Copyright 2026 The itoa-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Each integer type, and the buffer.
+from RattleGenerated.Prelude use ThisTarget
+mod Integers {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌<◌, ◌^◌
+use Rattle.itoa.crate.needs {𝓁} as needs
+from Rattle.itoa.crate.proofs.Text use
+    Written, has_room, integer_is_text, is_decimal, starts_late, with_sign, without_sign
+from Rattle.itoa.specs use IsDecimal
+from Rattle.core.specs.Numbers.Decimal use of_natural
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from RattleIntegers.Integer use magnitude, pos
+from RattleIntegers.Proofs.Integer use integers
+from native.List use drop
+from std.List use ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub impl-Buffer-format-from_utf8_unchecked-requires : needs.impl-Buffer-format-from_utf8_unchecked-requires-goal
+impl-Buffer-format-from_utf8_unchecked-requires g it =
+    subst IsUtf8 (sym (it.split_at.ensures.rest ∙ it.write-start.ensures.spells))
+      (integer_is_text (g.I-Integer.number it.args.i))
+
+pub impl-Buffer-format-returns-clause-text : needs.impl-Buffer-format-returns-clause-text-goal
+impl-Buffer-format-returns-clause-text g it =
+    subst (IsDecimal (g.I-Integer.number it.args.i))
+      (sym (it.from_utf8_unchecked.ensures.value ∙ it.split_at.ensures.rest ∙ it.write-start.ensures.spells))
+      (is_decimal (g.I-Integer.number it.args.i))
+
+-- ---- Without a sign
+
+pub impl-Integer-for-u8-write-returns : needs.impl-Integer-for-u8-write-returns-goal
+impl-Integer-for-u8-write-returns it =
+    let done =
+      without_sign (pos it.args.self!) 2 it.spell.result it.args.buffer!.old it.args.buffer!.new
+        (grind only integers) (omega only it.ranges.self!) it.ranges.buffer!-length
+        it.spell.ensures.sized it.spell.ensures.fits it.spell.ensures.spells in
+    record { spells = done.0; fits = (done.1, done.2) }
+
+pub impl-Integer-for-u16-write-returns : needs.impl-Integer-for-u16-write-returns-goal
+impl-Integer-for-u16-write-returns it =
+    let done =
+      without_sign (pos it.args.self!) 4 it.spell.result it.args.buffer!.old it.args.buffer!.new
+        (grind only integers) (omega only it.ranges.self!) it.ranges.buffer!-length
+        it.spell.ensures.sized it.spell.ensures.fits it.spell.ensures.spells in
+    record { spells = done.0; fits = (done.1, done.2) }
+
+pub impl-Integer-for-u32-write-returns : needs.impl-Integer-for-u32-write-returns-goal
+impl-Integer-for-u32-write-returns it =
+    let done =
+      without_sign (pos it.args.self!) 9 it.spell.result it.args.buffer!.old it.args.buffer!.new
+        (grind only integers) (omega only it.ranges.self!) it.ranges.buffer!-length
+        it.spell.ensures.sized it.spell.ensures.fits it.spell.ensures.spells in
+    record { spells = done.0; fits = (done.1, done.2) }
+
+pub impl-Integer-for-u64-write-returns : needs.impl-Integer-for-u64-write-returns-goal
+impl-Integer-for-u64-write-returns it =
+    let done =
+      without_sign (pos it.args.self!) 19 it.spell.result it.args.buffer!.old it.args.buffer!.new
+        (grind only integers) (omega only it.ranges.self!) it.ranges.buffer!-length
+        it.spell.ensures.sized it.spell.ensures.fits it.spell.ensures.spells in
+    record { spells = done.0; fits = (done.1, done.2) }
+
+pub impl-Integer-for-usize-write-returns : needs.impl-Integer-for-usize-write-returns-goal
+impl-Integer-for-usize-write-returns it =
+    let done =
+      without_sign (pos it.args.self!) 19 it.spell.result it.args.buffer!.old it.args.buffer!.new
+        (grind only integers) (omega only (it.ranges.self!, it.wide_words.address_space)) it.ranges.buffer!-length
+        it.spell.ensures.sized it.spell.ensures.fits it.spell.ensures.spells in
+    record { spells = done.0; fits = (done.1, done.2) }
+
+pub impl-Integer-for-u128-write-returns : needs.impl-Integer-for-u128-write-returns-goal
+impl-Integer-for-u128-write-returns it =
+    record {
+      spells = it.spell_wide.ensures.spells;
+      fits = (omega only it.spell_wide.ensures.fits,
+        starts_late 38 it.args.self it.spell_wide.result it.args.buffer.new (omega only it.ranges.self)
+          it.spell_wide.ensures.sized it.spell_wide.ensures.spells);
+    }
+
+-- ---- With one
+
+pub impl-Integer-for-i8-write-put_minus-requires : needs.impl-Integer-for-i8-write-put_minus-requires-goal
+impl-Integer-for-i8-write-put_minus-requires it =
+    let few : it.unsigned_abs.result < 10 ^ 4 = omega only it.unsigned_abs.range in
+    let spelled = it.spell-start!.ensures in
+    (has_room 3 it.unsigned_abs.result it.spell-start!.result it.args.buffer!.old it.borrow-spell.new
+      (omega only) few it.ranges.buffer!-length spelled.sized spelled.spells, omega only spelled.fits)
+
+pub impl-Integer-for-i8-write-returns : needs.impl-Integer-for-i8-write-returns-goal
+impl-Integer-for-i8-write-returns it =
+    let z = it.args.self! in
+    let few : magnitude z < 10 ^ 3 = grind (integers) in
+    let spelled = it.spell-start!.ensures in
+    let start = it.spell-start!.result in
+    let text : drop start it.borrow-spell.new ≡ of_natural (magnitude z) ++ drop 40 it.args.buffer!.old =
+      spelled.spells ∙ ap (λ n. of_natural n ++ drop 40 it.args.buffer!.old) it.unsigned_abs.ensures.value in
+    let done : Written z 4 it.if-self!-lt0.value it.args.buffer!.new =
+      elim it.if-self!-lt0.branch [
+        | inl way ↦
+            rw way.value-is (with_sign z 2 start way.put_minus.result it.args.buffer!.old it.borrow-spell.new
+              it.args.buffer!.new way.if-self!-lt0.is few it.ranges.buffer!-length spelled.sized spelled.fits text
+              way.put_minus.ensures.spells way.put_minus.ensures.fits)
+        | inr way ↦
+            let plain =
+              without_sign z 2 start it.args.buffer!.old it.borrow-spell.new way.if-self!-lt0.is few
+                it.ranges.buffer!-length spelled.sized spelled.fits text in
+            rw (way.value-is, way.end-buffer!) (plain.0, plain.1, omega only plain.2)
+      ] in
+    record { spells = done.0; fits = (done.1, done.2) }
+
+pub impl-Integer-for-i16-write-put_minus-requires : needs.impl-Integer-for-i16-write-put_minus-requires-goal
+impl-Integer-for-i16-write-put_minus-requires it =
+    let few : it.unsigned_abs.result < 10 ^ 6 = omega only it.unsigned_abs.range in
+    let spelled = it.spell-start!.ensures in
+    (has_room 5 it.unsigned_abs.result it.spell-start!.result it.args.buffer!.old it.borrow-spell.new
+      (omega only) few it.ranges.buffer!-length spelled.sized spelled.spells, omega only spelled.fits)
+
+pub impl-Integer-for-i16-write-returns : needs.impl-Integer-for-i16-write-returns-goal
+impl-Integer-for-i16-write-returns it =
+    let z = it.args.self! in
+    let few : magnitude z < 10 ^ 5 = grind (integers) in
+    let spelled = it.spell-start!.ensures in
+    let start = it.spell-start!.result in
+    let text : drop start it.borrow-spell.new ≡ of_natural (magnitude z) ++ drop 40 it.args.buffer!.old =
+      spelled.spells ∙ ap (λ n. of_natural n ++ drop 40 it.args.buffer!.old) it.unsigned_abs.ensures.value in
+    let done : Written z 6 it.if-self!-lt0.value it.args.buffer!.new =
+      elim it.if-self!-lt0.branch [
+        | inl way ↦
+            rw way.value-is (with_sign z 4 start way.put_minus.result it.args.buffer!.old it.borrow-spell.new
+              it.args.buffer!.new way.if-self!-lt0.is few it.ranges.buffer!-length spelled.sized spelled.fits text
+              way.put_minus.ensures.spells way.put_minus.ensures.fits)
+        | inr way ↦
+            let plain =
+              without_sign z 4 start it.args.buffer!.old it.borrow-spell.new way.if-self!-lt0.is few
+                it.ranges.buffer!-length spelled.sized spelled.fits text in
+            rw (way.value-is, way.end-buffer!) (plain.0, plain.1, omega only plain.2)
+      ] in
+    record { spells = done.0; fits = (done.1, done.2) }
+
+pub impl-Integer-for-i32-write-put_minus-requires : needs.impl-Integer-for-i32-write-put_minus-requires-goal
+impl-Integer-for-i32-write-put_minus-requires it =
+    let few : it.unsigned_abs.result < 10 ^ 11 = omega only it.unsigned_abs.range in
+    let spelled = it.spell-start!.ensures in
+    (has_room 10 it.unsigned_abs.result it.spell-start!.result it.args.buffer!.old it.borrow-spell.new
+      (omega only) few it.ranges.buffer!-length spelled.sized spelled.spells, omega only spelled.fits)
+
+pub impl-Integer-for-i32-write-returns : needs.impl-Integer-for-i32-write-returns-goal
+impl-Integer-for-i32-write-returns it =
+    let z = it.args.self! in
+    let few : magnitude z < 10 ^ 10 = grind (integers) in
+    let spelled = it.spell-start!.ensures in
+    let start = it.spell-start!.result in
+    let text : drop start it.borrow-spell.new ≡ of_natural (magnitude z) ++ drop 40 it.args.buffer!.old =
+      spelled.spells ∙ ap (λ n. of_natural n ++ drop 40 it.args.buffer!.old) it.unsigned_abs.ensures.value in
+    let done : Written z 11 it.if-self!-lt0.value it.args.buffer!.new =
+      elim it.if-self!-lt0.branch [
+        | inl way ↦
+            rw way.value-is (with_sign z 9 start way.put_minus.result it.args.buffer!.old it.borrow-spell.new
+              it.args.buffer!.new way.if-self!-lt0.is few it.ranges.buffer!-length spelled.sized spelled.fits text
+              way.put_minus.ensures.spells way.put_minus.ensures.fits)
+        | inr way ↦
+            let plain =
+              without_sign z 9 start it.args.buffer!.old it.borrow-spell.new way.if-self!-lt0.is few
+                it.ranges.buffer!-length spelled.sized spelled.fits text in
+            rw (way.value-is, way.end-buffer!) (plain.0, plain.1, omega only plain.2)
+      ] in
+    record { spells = done.0; fits = (done.1, done.2) }
+
+pub impl-Integer-for-i64-write-put_minus-requires : needs.impl-Integer-for-i64-write-put_minus-requires-goal
+impl-Integer-for-i64-write-put_minus-requires it =
+    let few : it.unsigned_abs.result < 10 ^ 20 = omega only it.unsigned_abs.range in
+    let spelled = it.spell-start!.ensures in
+    (has_room 19 it.unsigned_abs.result it.spell-start!.result it.args.buffer!.old it.borrow-spell.new
+      (omega only) few it.ranges.buffer!-length spelled.sized spelled.spells, omega only spelled.fits)
+
+pub impl-Integer-for-i64-write-returns : needs.impl-Integer-for-i64-write-returns-goal
+impl-Integer-for-i64-write-returns it =
+    let z = it.args.self! in
+    let few : magnitude z < 10 ^ 19 = grind (integers) in
+    let spelled = it.spell-start!.ensures in
+    let start = it.spell-start!.result in
+    let text : drop start it.borrow-spell.new ≡ of_natural (magnitude z) ++ drop 40 it.args.buffer!.old =
+      spelled.spells ∙ ap (λ n. of_natural n ++ drop 40 it.args.buffer!.old) it.unsigned_abs.ensures.value in
+    let done : Written z 20 it.if-self!-lt0.value it.args.buffer!.new =
+      elim it.if-self!-lt0.branch [
+        | inl way ↦
+            rw way.value-is (with_sign z 18 start way.put_minus.result it.args.buffer!.old it.borrow-spell.new
+              it.args.buffer!.new way.if-self!-lt0.is few it.ranges.buffer!-length spelled.sized spelled.fits text
+              way.put_minus.ensures.spells way.put_minus.ensures.fits)
+        | inr way ↦
+            let plain =
+              without_sign z 18 start it.args.buffer!.old it.borrow-spell.new way.if-self!-lt0.is few
+                it.ranges.buffer!-length spelled.sized spelled.fits text in
+            rw (way.value-is, way.end-buffer!) (plain.0, plain.1, omega only plain.2)
+      ] in
+    record { spells = done.0; fits = (done.1, done.2) }
+
+pub impl-Integer-for-isize-write-put_minus-requires : needs.impl-Integer-for-isize-write-put_minus-requires-goal
+impl-Integer-for-isize-write-put_minus-requires it =
+    let few : it.unsigned_abs.result < 10 ^ 20 = omega only (it.unsigned_abs.range, it.wide_words.address_space) in
+    let spelled = it.spell-start!.ensures in
+    (has_room 19 it.unsigned_abs.result it.spell-start!.result it.args.buffer!.old it.borrow-spell.new
+      (omega only) few it.ranges.buffer!-length spelled.sized spelled.spells, omega only spelled.fits)
+
+pub impl-Integer-for-isize-write-returns : needs.impl-Integer-for-isize-write-returns-goal
+impl-Integer-for-isize-write-returns it =
+    let z = it.args.self! in
+    let few : magnitude z < 10 ^ 19 = grind (integers) in
+    let spelled = it.spell-start!.ensures in
+    let start = it.spell-start!.result in
+    let text : drop start it.borrow-spell.new ≡ of_natural (magnitude z) ++ drop 40 it.args.buffer!.old =
+      spelled.spells ∙ ap (λ n. of_natural n ++ drop 40 it.args.buffer!.old) it.unsigned_abs.ensures.value in
+    let done : Written z 20 it.if-self!-lt0.value it.args.buffer!.new =
+      elim it.if-self!-lt0.branch [
+        | inl way ↦
+            rw way.value-is (with_sign z 18 start way.put_minus.result it.args.buffer!.old it.borrow-spell.new
+              it.args.buffer!.new way.if-self!-lt0.is few it.ranges.buffer!-length spelled.sized spelled.fits text
+              way.put_minus.ensures.spells way.put_minus.ensures.fits)
+        | inr way ↦
+            let plain =
+              without_sign z 18 start it.args.buffer!.old it.borrow-spell.new way.if-self!-lt0.is few
+                it.ranges.buffer!-length spelled.sized spelled.fits text in
+            rw (way.value-is, way.end-buffer!) (plain.0, plain.1, omega only plain.2)
+      ] in
+    record { spells = done.0; fits = (done.1, done.2) }
+
+pub impl-Integer-for-i128-write-put_minus-requires : needs.impl-Integer-for-i128-write-put_minus-requires-goal
+impl-Integer-for-i128-write-put_minus-requires it =
+    let few : it.unsigned_abs.result < 10 ^ 39 = omega only it.unsigned_abs.range in
+    let spelled = it.spell_wide-start.ensures in
+    let late =
+      starts_late 38 it.unsigned_abs.result it.spell_wide-start.result it.borrow-spell_wide.new few spelled.sized
+        spelled.spells in
+    (omega only late, omega only spelled.fits)
