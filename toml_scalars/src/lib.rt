@@ -1,0 +1,154 @@
+// Copyright 2026 The toml-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Recognize complete TOML 1.0 float and temporal tokens, without allocation.
+#![targets("x86_64-linux")]
+#![total]
+
+fn digit(b: u8) -> bool
+    ensures { result ≡ specs.digit b }
+{
+    b >= b'0' && b <= b'9'
+}
+
+fn sign(b: u8) -> bool
+    ensures { result ≡ specs.sign b }
+{
+    b == b'+' || b == b'-'
+}
+
+fn next(m: u8, b: u8) -> u8
+    ensures { result ≡ specs.next m b }
+{
+    if m == 0 && sign(b) { return 1; }
+    if m <= 1 {
+        if b == b'i' { return 10; }
+        if b == b'n' { return 12; }
+        if b == b'0' { return 2; }
+        return if digit(b) { 3 } else { 99 };
+    }
+    if (m == 2 || m == 3) && b == b'.' { return 5; }
+    if (m == 2 || m == 3 || m == 6) && (b == b'E' || b == b'e') { return 7; }
+    if m == 3 && b == b'_' { return 4; }
+    if m == 6 && b == b'_' { return 5; }
+    if (m == 7 && sign(b)) || (m == 9 && b == b'_') { return 8; }
+    if (m == 3 || m == 4) && digit(b) { return 3; }
+    if (m == 5 || m == 6) && digit(b) { return 6; }
+    if m >= 7 && m <= 9 && digit(b) { return 9; }
+    if m == 10 && b == b'n' { return 11; }
+    if m == 12 && b == b'a' { return 13; }
+    if (m == 11 && b == b'f') || (m == 13 && b == b'n') { return 14; }
+    99
+}
+
+/// Includes signed infinity and NaN spellings. Checks syntax only.
+pub fn float(token: &[u8]) -> bool
+    ensures { result ≡ specs.float token.now }
+{
+    let mut m = 0u8;
+    for &b in token {
+        m = next(m, b);
+    }
+    m == 6 || m == 9 || m == 14
+}
+
+fn pair(xs: &[u8], k: usize) -> u16
+    requires { k + 2 ≤ length xs.now }
+    ensures value { result ≡ specs.pair xs.now k }
+    ensures bound { result ≤ 100 }
+{
+    let a = xs[k];
+    let b = xs[k + 1];
+    if !digit(a) || !digit(b) { return 100; }
+    ((a - b'0') * 10 + (b - b'0')) as u16
+}
+
+fn days(y: u16, m: u16) -> u16
+    ensures { result ≡ specs.days y m }
+{
+    if m == 2 {
+        if y % 400 == 0 || (y % 4 == 0 && y % 100 != 0) { return 29; }
+        return 28;
+    }
+    if m == 4 || m == 6 || m == 9 || m == 11 { return 30; }
+    31
+}
+
+fn date(xs: &[u8]) -> bool
+    ensures { result ≡ specs.date xs.now }
+{
+    if xs.len() < 10 || xs[4] != b'-' || xs[7] != b'-' { return false; }
+    let c = pair(xs, 0);
+    let y = pair(xs, 2);
+    let m = pair(xs, 5);
+    let d = pair(xs, 8);
+    c < 100 && y < 100 && m >= 1 && m <= 12 && d >= 1 && d <= days(c * 100 + y, m)
+}
+
+fn clock(xs: &[u8]) -> bool
+    ensures { result ≡ specs.clock xs.now }
+{
+    xs.len() >= 8 && xs[2] == b':' && xs[5] == b':' &&
+        pair(xs, 0) < 24 && pair(xs, 3) < 60 && pair(xs, 6) <= 60
+}
+
+fn digits(xs: &[u8]) -> bool
+    ensures { result ≡ specs.digits xs.now }
+{
+    for &b in xs {
+        if !digit(b) { return false; }
+    }
+    true
+}
+
+fn fraction(xs: &[u8]) -> bool
+    ensures { result ≡ specs.fraction xs.now }
+{
+    xs.is_empty() || (xs.len() >= 2 && xs[0] == b'.' && digits(xs.split_at(1).1))
+}
+
+fn offset(xs: &[u8]) -> bool
+    ensures { result ≡ specs.offset xs.now }
+{
+    xs.len() == 6 && sign(xs[0]) && xs[3] == b':' && pair(xs, 1) < 24 && pair(xs, 4) < 60
+}
+
+fn zoned(xs: &[u8]) -> bool
+    ensures { result ≡ specs.zoned xs.now }
+{
+    let n = xs.len();
+    if n > 0 {
+        let z = xs[n - 1];
+        if (z == b'Z' || z == b'z') && fraction(xs.split_at(n - 1).0) { return true; }
+    }
+    if n < 6 { return false; }
+    let (frac, zone) = xs.split_at(n - 6);
+    offset(zone) && fraction(frac)
+}
+
+fn stamp(xs: &[u8]) -> u8
+    ensures { result ≡ specs.stamp xs.now }
+{
+    if !clock(xs) { return 0; }
+    let tail = xs.split_at(8).1;
+    if fraction(tail) { return 3; }
+    if zoned(tail) { return 4; }
+    0
+}
+
+/// 0 invalid, 1 local date, 2 local time, 3 local date-time, 4 offset date-time.
+/// Allows second 60 syntactically without verifying a leap-second schedule.
+pub fn temporal(token: &[u8]) -> u8
+    ensures { result ≡ specs.temporal token.now }
+{
+    if date(token) {
+        if token.len() == 10 { return 1; }
+        if token.len() > 10 {
+            let t = token[10];
+            if t == b'T' || t == b't' || t == b' ' { return stamp(token.split_at(11).1); }
+        }
+        return 0;
+    }
+    if clock(token) && fraction(token.split_at(8).1) { return 2; }
+    0
+}

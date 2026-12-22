@@ -1,0 +1,108 @@
+-- Copyright 2026 The toml-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Complete TOML 1.0.0 tokens, no surrounding whitespace.
+from native.List use get_or
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, drop, eqb, false, leb, length, ltb, not, take, true,
+    ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌∷◌, ◌||◌
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+abbrev pub digit : ℕ → Bool
+digit b = leb 48 b && leb b 57
+
+abbrev pub sign : ℕ → Bool
+sign b = eqb b 43 || eqb b 45
+
+-- Float grammar as a finite automaton.
+-- 0 start, 1 after the optional sign. A single zero (2) cannot grow.
+-- 3 integer digits, 4 waiting for a digit after an integer underscore.
+-- 5 fractional digit required, 6 fractional digits.
+-- 7 after e/E, 8 exponent digit required, 9 exponent digits.
+-- 10..13 prefix of inf or nan, 14 complete special value. 99 rejects.
+abbrev pub next : ℕ → ℕ → ℕ
+next m b =
+    let exp = eqb b 69 || eqb b 101 in
+    cond (eqb m 0 && sign b) 1
+    (cond (leb m 1)
+        (cond (eqb b 105) 10 (cond (eqb b 110) 12 (cond (eqb b 48) 2 (cond (digit b) 3 99))))
+    (cond ((eqb m 2 || eqb m 3) && eqb b 46) 5
+    (cond ((eqb m 2 || eqb m 3 || eqb m 6) && exp) 7
+    (cond (eqb m 3 && eqb b 95) 4
+    (cond (eqb m 6 && eqb b 95) 5
+    (cond ((eqb m 7 && sign b) || (eqb m 9 && eqb b 95)) 8
+    (cond ((eqb m 3 || eqb m 4) && digit b) 3
+    (cond ((eqb m 5 || eqb m 6) && digit b) 6
+    (cond (leb 7 m && leb m 9 && digit b) 9
+    (cond (eqb m 10 && eqb b 110) 11
+    (cond (eqb m 12 && eqb b 97) 13
+    (cond ((eqb m 11 && eqb b 102) || (eqb m 13 && eqb b 110)) 14 99))))))))))))
+
+abbrev pub accepts : ℕ → Bytes → Bool
+accepts m [] = eqb m 6 || eqb m 9 || eqb m 14
+accepts m (b ∷ bs) = accepts (next m b) bs
+
+abbrev pub float : Bytes → Bool
+float = accepts 0
+
+-- Fixed-width dates and times. The sentinel 100 cannot be two decimal digits.
+abbrev pub pair : Bytes → ℕ → ℕ
+pair xs k =
+    let a = get_or xs k 0 in
+    let b = get_or xs (k + 1) 0 in
+    cond (digit a && digit b) ((a - 48) * 10 + (b - 48)) 100
+
+abbrev pub leap : ℕ → Bool
+leap y = eqb (y % 400) 0 || (eqb (y % 4) 0 && not (eqb (y % 100) 0))
+
+abbrev pub days : ℕ → ℕ → ℕ
+days y m = cond (eqb m 2) (cond (leap y) 29 28)
+    (cond (eqb m 4 || eqb m 6 || eqb m 9 || eqb m 11) 30 31)
+
+abbrev pub date : Bytes → Bool
+date xs =
+    let c = pair xs 0 in
+    let y = pair xs 2 in
+    let m = pair xs 5 in
+    let d = pair xs 8 in
+    leb 10 (length xs) && eqb (get_or xs 4 0) 45 && eqb (get_or xs 7 0) 45 &&
+    ltb c 100 && ltb y 100 && leb 1 m && leb m 12 && leb 1 d && leb d (days (c * 100 + y) m)
+
+-- Seconds may spell 60. The model makes no claim about the leap-second calendar.
+abbrev pub clock : Bytes → Bool
+clock xs = leb 8 (length xs) && eqb (get_or xs 2 0) 58 && eqb (get_or xs 5 0) 58 &&
+    ltb (pair xs 0) 24 && ltb (pair xs 3) 60 && leb (pair xs 6) 60
+
+abbrev pub digits : Bytes → Bool
+digits [] = true
+digits (b ∷ bs) = digit b && digits bs
+
+abbrev pub fraction : Bytes → Bool
+fraction xs = eqb (length xs) 0 ||
+    (leb 2 (length xs) && eqb (get_or xs 0 0) 46 && digits (drop 1 xs))
+
+abbrev pub offset : Bytes → Bool
+offset xs = eqb (length xs) 6 && sign (get_or xs 0 0) && eqb (get_or xs 3 0) 58 &&
+    ltb (pair xs 1) 24 && ltb (pair xs 4) 60
+
+abbrev pub zoned : Bytes → Bool
+zoned xs =
+    let n = length xs in
+    let z = get_or xs (n - 1) 0 in
+    (leb 1 n && (eqb z 90 || eqb z 122) && fraction (take (n - 1) xs)) ||
+    (leb 6 n && offset (drop (n - 6) xs) && fraction (take (n - 6) xs))
+
+abbrev pub stamp : Bytes → ℕ
+stamp xs = cond (clock xs)
+    (cond (fraction (drop 8 xs)) 3 (cond (zoned (drop 8 xs)) 4 0)) 0
+
+abbrev pub temporal : Bytes → ℕ
+temporal xs =
+    let n = length xs in
+    let t = get_or xs 10 0 in
+    cond (date xs)
+        (cond (eqb n 10) 1
+            (cond (ltb 10 n && (eqb t 84 || eqb t 116 || eqb t 32)) (stamp (drop 11 xs)) 0))
+        (cond (clock xs && fraction (drop 8 xs)) 2 0)

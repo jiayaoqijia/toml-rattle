@@ -1,0 +1,17 @@
+-- Copyright 2026 The toml-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.toml_text.crate.given {𝓁} as ask
+from Rattle.toml_text.specs use scan as run
+from RattleGenerated.Prelude use length, [], ◌≤◌, ◌≡◌
+
+abbrev pub scan : ask.scan-given
+scan = record {
+    loop-b = λ now.
+        (run now.q now.multi now.mode now.code now.out now.b-iterator ≡
+            run now.q now.multi now.initial 0 [] now.body.now) ×
+        (now.remaining ≡ length now.b-iterator) ×
+        (now.remaining ≤ length now.body.now);
+}

@@ -2,8 +2,12 @@
 
 This project uses GPL-3.0-only for its own code, proofs, tests and documentation.
 
+- [TOML 1.0.0](https://toml.io/en/v1.0.0) is the document grammar reference.
+  The decoder tests download [toml-test v2.2.0](https://github.com/toml-lang/toml-test/tree/ce08da1ddb075d1c7596d663c7fcba9a2ae02c5c)
+  by the TOML authors under the [MIT license](https://github.com/toml-lang/toml-test/blob/v2.2.0/LICENSE).
+  The [script](tests/conformance.sh) pins the Linux x86-64 release digest. Neither the runner nor its corpus is vendored.
 - [TOML 1.1.0, Integer](https://toml.io/en/v1.1.0#integer) and the
-  [grammar](https://github.com/toml-lang/toml/blob/1.1.0/toml.abnf) are the references for the model.
+  [grammar](https://github.com/toml-lang/toml/blob/1.1.0/toml.abnf) are the references for the standalone integer model.
 - [toml 1.2.3+spec-1.1.0](https://github.com/toml-rs/toml/tree/23bd8f1290ba88362568a322c21725986a67d37e/crates/toml)
   provides the Rust value parser and formatter used for comparison. Cargo fetches it for the test and benchmark
   programs. Its licenses are [MIT](licenses/toml/LICENSE-MIT) or [Apache-2.0](licenses/toml/LICENSE-APACHE).

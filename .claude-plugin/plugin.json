@@ -1,7 +1,7 @@
 {
   "name": "toml-rattle",
-  "version": "0.1.0",
-  "description": "Parse and print signed TOML integers with checked Rattle contracts.",
+  "version": "0.2.0",
+  "description": "Read TOML 1.0 documents and use checked token and table operations in Rattle. Whole documents are tested.",
   "author": {
     "name": "jiayaoqijia",
     "url": "https://github.com/jiayaoqijia"

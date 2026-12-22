@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "toml_scalars",
+    visibility = ["//visibility:public"],
+    deps = ["@rattle//library/std"],
+)

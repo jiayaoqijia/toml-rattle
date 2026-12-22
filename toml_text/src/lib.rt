@@ -1,0 +1,239 @@
+// Copyright 2026 The toml-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Basic and literal TOML strings and quoted keys. Offsets count bytes.
+#![targets("x86_64-linux")]
+#![total]
+
+fn scalar(n: u32) -> bool
+    ensures { result ≡ specs.scalar n }
+{
+    n < 0xd800 || (n >= 0xe000 && n <= 0x10ffff)
+}
+
+fn emit(n: u32, out: &mut Vec<u8>) -> (u8, u32)
+    ensures { (result.0, result.1, out.new) ≡ specs.emit n out.old }
+{
+    if !scalar(n) { return (14, 0); }
+    if n < 128 {
+        out.push(n as u8);
+    } else {
+        if n < 2048 {
+            out.push(192 + (n / 64) as u8);
+        } else {
+            if n < 65536 {
+                out.push(224 + (n / 4096) as u8);
+            } else {
+                out.push(240 + (n / 262144) as u8);
+                out.push(128 + ((n / 4096) % 64) as u8);
+            }
+            out.push(128 + ((n / 64) % 64) as u8);
+        }
+        out.push(128 + (n % 64) as u8);
+    }
+    (0, 0)
+}
+
+fn digit(b: u8) -> u32
+    ensures { result ≡ specs.digit b }
+{
+    if b >= 48 && b <= 57 { return (b - 48) as u32; }
+    if b >= 65 && b <= 70 { return (b - 55) as u32; }
+    if b >= 97 && b <= 102 { return (b - 87) as u32; }
+    16
+}
+
+fn unicode(mode: u8, code: u32, b: u8, out: &mut Vec<u8>) -> (u8, u32)
+    requires { 20 ≤ mode }
+    ensures { (result.0, result.1, out.new) ≡ specs.unicode mode code b out.old }
+{
+    let d = digit(b);
+    if d >= 16 || code >= 0x10000000 { return (14, 0); }
+    let n = code * 16 + d;
+    if mode == 20 { return emit(n, out); }
+    (mode - 1, n)
+}
+
+fn simple(b: u8) -> u8
+    ensures { result ≡ specs.simple b }
+{
+    if b == b'b' { return 8; }
+    if b == b't' { return 9; }
+    if b == b'n' { return 10; }
+    if b == b'f' { return 12; }
+    if b == b'r' { return 13; }
+    if b == 34 || b == 92 { return b; }
+    0
+}
+
+fn newline(b: u8) -> u8
+    ensures { (out : specs.Bytes) → (result, 0, out) ≡ specs.newline b out }
+{
+    if b == 32 || b == 9 { return 5; }
+    if b == 10 { return 6; }
+    if b == 13 { return 7; }
+    14
+}
+
+fn escape(multi: bool, b: u8, out: &mut Vec<u8>) -> (u8, u32)
+    ensures { (result.0, result.1, out.new) ≡ specs.escape multi b out.old }
+{
+    if b == b'u' { return (23, 0); }
+    if b == b'U' { return (27, 0); }
+    let c = simple(b);
+    if c == 0 {
+        if multi { return (newline(b), 0); }
+        return (14, 0);
+    }
+    out.push(c);
+    (0, 0)
+}
+
+/// Check a complete byte slice for well-formed UTF-8.
+pub fn utf8(token: &[u8]) -> bool
+    ensures valid { result ≡ true → specs.IsUtf8 token.now }
+    ensures rejects { result ≡ false → ¬ specs.IsUtf8 token.now }
+{
+    match std::str::from_utf8(token) {
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
+
+#[inline]
+fn ordinary(q: u8, multi: bool, b: u8, out: &mut Vec<u8>) -> (u8, u32)
+    ensures { (result.0, result.1, out.new) ≡ specs.ordinary q multi b out.old }
+{
+    if b == q { return (if multi { 8 } else { 13 }, 0); }
+    if q == 34 && b == 92 { return (4, 0); }
+    if multi && b == 13 { return (3, 0); }
+    if b == 9 || (multi && b == 10) || (b >= 32 && b != 127) {
+        out.push(b);
+        return (0, 0);
+    }
+    (14, 0)
+}
+
+fn pending(q: u8, mode: u8, b: u8, out: &mut Vec<u8>) -> (u8, u32)
+    requires { mode ≡ 8 ⊎ mode ≡ 9 }
+    ensures { (result.0, result.1, out.new) ≡ specs.pending q mode b out.old }
+{
+    if b == q { return (mode + 1, 0); }
+    out.push(q);
+    if mode == 9 { out.push(q); }
+    ordinary(q, true, b, out)
+}
+
+fn line(q: u8, mode: u8, b: u8, out: &mut Vec<u8>) -> (u8, u32)
+    ensures { (result.0, result.1, out.new) ≡ specs.line q mode b out.old }
+{
+    if mode == 1 {
+        if b == 10 { return (0, 0); }
+        if b == 13 { return (2, 0); }
+        return ordinary(q, true, b, out);
+    }
+    if mode == 6 {
+        if b == 32 || b == 9 || b == 10 { return (6, 0); }
+        if b == 13 { return (7, 0); }
+        return ordinary(q, true, b, out);
+    }
+    if b != 10 { return (14, 0); }
+    if mode == 7 { return (6, 0); }
+    if mode == 3 { out.push(10); }
+    (0, 0)
+}
+
+fn step(q: u8, multi: bool, mode: u8, code: u32, b: u8, out: &mut Vec<u8>) -> (u8, u32)
+    ensures { (result.0, result.1, out.new) ≡ specs.step q multi mode code b out.old }
+{
+    if mode == 0 { return ordinary(q, multi, b, out); }
+    if mode == 4 { return escape(multi, b, out); }
+    if mode == 5 { return (newline(b), 0); }
+    if mode == 8 || mode == 9 { return pending(q, mode, b, out); }
+    if mode == 10 || mode == 11 {
+        out.push(q);
+        return (mode + 1, 0);
+    }
+    if mode == 12 { return (14, 0); }
+    if mode >= 20 { return unicode(mode, code, b, out); }
+    line(q, mode, b, out)
+}
+
+fn closed(mode: u8) -> bool
+    ensures { result ≡ specs.closed mode }
+{
+    mode >= 10 && mode <= 13
+}
+
+fn finished(q: u8, mode: u8, b: u8) -> bool
+    ensures { result ≡ specs.finished q mode b }
+{
+    closed(mode) && (mode == 13 || b != q)
+}
+
+fn scan(q: u8, multi: bool, initial: u8, body: &[u8]) -> Option<(Vec<u8>, usize)>
+    ensures { result ≡ specs.scan q multi initial 0 [] body.now }
+    ensures bound { (v : specs.Bytes) (n : ℕ) → result ≡ Some (v, n) → n ≤ length body.now }
+{
+    let mut mode = initial;
+    let mut code = 0;
+    let mut remaining = body.len();
+    let mut out = Vec::new();
+    for &b in body {
+        if finished(q, mode, b) { return Some((out, remaining)); }
+        let next = step(q, multi, mode, code, b, &mut out);
+        mode = next.0;
+        code = next.1;
+        if mode == 14 { return None; }
+        remaining -= 1;
+    }
+    if closed(mode) { return Some((out, 0)); }
+    None
+}
+
+fn triple(q: u8, rest: &[u8]) -> bool
+    ensures { result ≡ specs.triple q rest.now }
+    ensures enough { result ≡ true → 2 ≤ length rest.now }
+{
+    let Some((&b, xs)) = rest.split_first() else { return false; };
+    let Some((&c, _)) = xs.split_first() else { return false; };
+    b == q && c == q
+}
+
+fn token(input: &[u8], allow: bool) -> Option<(Vec<u8>, usize)>
+    ensures { result ≡ specs.token allow input.now }
+    ensures bound { (v : specs.Bytes) (n : ℕ) → result ≡ Some (v, n) → n < length input.now }
+{
+    let (&q, rest) = input.split_first()?;
+    if q != 34 && q != 39 { return None; }
+    if triple(q, rest) {
+        if !allow { return None; }
+        return scan(q, true, 1, rest.split_at(2).1);
+    }
+    scan(q, false, 0, rest)
+}
+
+/// Parse one string, beginning at its opening quote. Return decoded UTF-8
+/// and the byte offset immediately following the closing delimiter.
+/// Disable multiline strings for keys. Bytes outside the token are unchecked.
+pub fn quoted(input: &[u8], start: usize, multiline_allowed: bool) -> Option<(Vec<u8>, usize)>
+    ensures {
+        let r = specs.read input.now start multiline_allowed in
+        elim result [
+          | Some pair ↦
+              (r ≡ Some (pair.0, length input.now - pair.1)) ×
+              (start < pair.1) × (pair.1 ≤ length input.now) ×
+              specs.Text input.now start pair.1 pair.0
+          | None ↦ (v : specs.Bytes) (n : ℕ) → r ≡ Some (v, n) →
+              ¬ specs.Text input.now start (length input.now - n) v
+        ]
+    }
+{
+    if start >= input.len() { return None; }
+    let rest = input.split_at(start).1;
+    let (text, remaining) = token(rest, multiline_allowed)?;
+    let end = input.len() - remaining;
+    let source = rest.split_at(end - start).0;
+    if !utf8(source) || !utf8(&text) { return None; }
+    Some((text, end))
+}

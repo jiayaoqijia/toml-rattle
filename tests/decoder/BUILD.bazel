@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "decoder",
+    deps = [
+        "@rattle//library/std",
+        "//toml:toml",
+        "//toml_document:toml_document",
+    ],
+    o3 = True,
+)

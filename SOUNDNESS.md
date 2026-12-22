@@ -1,8 +1,36 @@
 # Scope of the proof
 
-## Public promises
+## Document reader
 
-The three public functions in [the library](toml/src/lib.rt) are total and have no caller preconditions.
+The parser targets [TOML 1.0.0](https://toml.io/en/v1.0.0) and its
+[grammar](https://github.com/toml-lang/toml/blob/1.0.0/toml.abnf).
+The checked components below are total on their public input domains on x86-64 Linux.
+The decision to call a component, and the choice of input span and table state, are tested.
+
+| Rule | Machine-checked boundary |
+|:--|:--|
+| [String](toml_text/specs/Lib.antt) | UTF-8 accepts exactly the core validity predicate. A successful read agrees with the byte scanner, consumes a nonempty span within the input and checks UTF-8 of that span and its decoded bytes. A failure excludes a modeled read with both validity checks. |
+| [Escapes](toml_text/specs/Laws.antt) | The scalar test and encoding agree with core definitions. The single-line scanner recovers the original bytes for a plain body containing no disallowed controls, closing delimiter or active escape. |
+| [Float](toml_scalars/specs/Lib.antt) | A finite state machine recognizes signed special values and decimal forms with a fraction or exponent. The result says nothing about rounding or representability. |
+| [Dates and times](toml_scalars/specs/Lib.antt) | The classifier checks Gregorian dates, clock fields, optional fractional seconds and offsets. It recognizes second 60 syntactically without checking a leap-second schedule. |
+| [Keys and comments](toml_rules/specs/Lib.antt) | Bare key bytes are ASCII letters, digits, hyphen and underscore. A comment body permits tab and excludes the other C0 controls and DEL. The caller validates UTF-8 and handles line endings. |
+| [Table operations](toml_rules/src/lib.rt) | Lookup returns the first match on decoded bytes. Insert succeeds exactly on a fresh key, appending the pair on success and preserving the whole entry list on failure. The path and declaration functions implement the local state transitions in the model. |
+
+The [reader](toml_document/src/lib.rs) handles the surrounding grammar. Header prefixes can introduce
+implicit tables. A later single header can promote an implicit table exactly once. A dotted assignment
+defines its prefix tables and cannot traverse an explicitly declared table. An array-of-tables header
+appends a new table and subsequent header paths refer to the latest element. An inline table is closed
+after its own entries have been read. An ordinary array cannot become an array of tables.
+
+There is no end-to-end theorem that the reader supplies these states correctly, visits exactly the
+required bytes, rejects every invalid document or produces the intended tree. Boolean dispatch, array
+structure, table resolution, error positions, stack use and the test adapter are covered by tests or
+review. See the [conformance command](README.md#quickstart). A leading UTF-8 BOM is tolerated.
+The reader counts both array and table edges toward its 256-edge path limit.
+
+## Integer API
+
+The three public functions in [the integer library](toml/src/lib.rt) are total and have no caller preconditions.
 The checked targets are for x86-64 Linux. Both parsers promise equality with the same optional integer,
 [parse](toml/specs/Lib.antt) applied to the input bytes. Equality fixes both success and failure for
 every input. `from_str` receives text that is already valid UTF-8. `from_slice` accepts arbitrary bytes.
@@ -56,8 +84,8 @@ The reverse property would be false. For example, parsing `-0`, `+0` and `0x00` 
 ## Limits and trust
 
 The Rust comparison gives finite evidence. There is no theorem about Rust's implementation or the equivalence
-of the model to the English standard. Surrounding whitespace, comments, key/value assignments, documents and
-the other TOML types are outside the scope.
+of the models to the English standard. The integer proofs apply to a complete, isolated token.
+The same integer grammar is used inside TOML 1.0 documents. The Rust comparison targets only integers.
 
 The result depends on the pinned Rattle compiler and AnTT checker, library specifications, build inputs,
 machine model and the assumptions in the
