@@ -1,0 +1,52 @@
+-- Copyright 2026 The toml-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- TOML v1.0.0 Keys, Table, Inline Table and Array of Tables.
+from RattleGenerated.Prelude use
+    Bool, cond, eqb, leb, ℕ, ◌&&◌, ◌||◌
+from RattleGenerated.Prelude use List, None, Option, Some, [], false, true, ◌∷◌
+from Rattle.core.specs.Traits.Cmp use list_eq
+
+
+abbrev pub bare : ℕ → Bool
+bare b = (leb 65 b && leb b 90) || (leb 97 b && leb b 122) ||
+         (leb 48 b && leb b 57) || eqb b 45 || eqb b 95
+
+-- The whole input has already been checked for UTF-8. LF and CRLF
+-- terminate a comment. HTAB is the only permitted ASCII control.
+abbrev pub comment : ℕ → Bool
+comment b = eqb b 9 || (leb 32 b && leb b 126) || leb 128 b
+
+-- State of a child at one path component:
+--   0 absent, 1 value (including inline tables and static arrays),
+--   2 implicit super-table, 3 defined by dots, 4 explicit, 5 array of tables.
+-- Prefix actions: 0 reject, 2 create implicit, 3 define by dots,
+-- 6 descend unchanged, 7 descend into last element of array of tables.
+abbrev pub prefix : Bool → ℕ → ℕ
+prefix header s =
+    cond header
+        (cond (eqb s 0) 2
+        (cond (eqb s 2 || eqb s 3 || eqb s 4) 6
+        (cond (eqb s 5) 7 0)))
+        (cond (eqb s 0 || eqb s 2) 3 (cond (eqb s 3) 6 0))
+
+-- Final component: an assignment always needs a fresh key. Only
+-- implicit super-tables may be promoted by a single table header.
+abbrev pub assign : ℕ → Bool
+assign s = eqb s 0
+
+abbrev pub declare : Bool → ℕ → Bool
+declare array s = eqb s 0 || cond array (eqb s 5) (eqb s 2)
+
+abbrev pub Entries : Type 0
+Entries = List (List ℕ × ℕ)
+
+-- The first matching byte string identifies the stored child. In
+-- particular, the empty byte string is an ordinary (quoted) key.
+abbrev pub find : Entries → List ℕ → Option ℕ
+find [] _ = None
+find (entry ∷ rest) key =
+    cond (list_eq eqb entry.0 key) (Some entry.1) (find rest key)
+
+abbrev pub fresh : Entries → List ℕ → Bool
+fresh entries key = elim (find entries key) [ | None ↦ true | Some _ ↦ false ]

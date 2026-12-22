@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "toml_document",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@rattle//library/std",
+        "//toml",
+        "//toml_rules",
+        "//toml_scalars",
+        "//toml_text",
+    ],
+)

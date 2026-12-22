@@ -1,0 +1,17 @@
+-- Copyright 2026 The toml-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget, ◌≡◌
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.toml_scalars.crate.given {𝓁} as ask
+use Rattle.toml_scalars.specs as scalar
+
+abbrev pub float : ask.float-given
+float = record {
+    loop-b = λ now. scalar.accepts now.m now.b-iterator ≡ scalar.accepts 0 now.token.now;
+}
+
+abbrev pub digits : ask.digits-given
+digits = record {
+    loop-b = λ now. scalar.digits now.b-iterator ≡ scalar.digits now.xs.now;
+}

@@ -1,0 +1,66 @@
+// Copyright 2026 The toml-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Local declaration decisions for the TOML 1.0 document reader.
+#![targets("x86_64-linux")]
+#![total]
+
+pub fn bare(b: u8) -> bool
+    ensures { result ≡ specs.bare b }
+{
+    (b >= 65 && b <= 90) || (b >= 97 && b <= 122) ||
+    (b >= 48 && b <= 57) || b == 45 || b == 95
+}
+
+pub fn comment(b: u8) -> bool
+    ensures { result ≡ specs.comment b }
+{
+    b == 9 || (b >= 32 && b <= 126) || b >= 128
+}
+
+pub fn prefix(header: bool, state: u8) -> u8
+    ensures { result ≡ specs.prefix header state }
+{
+    if header {
+        if state == 0 { return 2; }
+        if state >= 2 && state <= 4 { return 6; }
+        if state == 5 { return 7; }
+    } else {
+        if state == 0 || state == 2 { return 3; }
+        if state == 3 { return 6; }
+    }
+    0
+}
+
+pub fn assign(state: u8) -> bool
+    ensures { result ≡ specs.assign state }
+{
+    state == 0
+}
+
+pub fn declare(array: bool, state: u8) -> bool
+    ensures { result ≡ specs.declare array state }
+{
+    if state == 0 { return true; }
+    if array { return state == 5; }
+    state == 2
+}
+
+pub fn find(entries: &[(Vec<u8>, usize)], key: &[u8]) -> Option<usize>
+    ensures { result ≡ specs.find entries.now key.now }
+{
+    for entry in entries {
+        if entry.0.as_slice() == key { return Some(entry.1); }
+    }
+    None
+}
+
+/// Insert exactly once, leaving the table unchanged on a duplicate key.
+pub fn insert(entries: &mut Vec<(Vec<u8>, usize)>, key: Vec<u8>, child: usize) -> bool
+    ensures accepted { result ≡ specs.fresh entries.old key }
+    ensures contents { entries.new ≡ cond result (entries.old ++ [ (key, child) ]) entries.old }
+{
+    if find(entries, &key).is_some() { return false; }
+    entries.push((key, child));
+    true
+}

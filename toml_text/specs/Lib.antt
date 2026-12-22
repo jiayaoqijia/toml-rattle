@@ -1,0 +1,139 @@
+-- Copyright 2026 The toml-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- TOML 1.0.0 strings.  A step records the lexical mode, partial scalar and decoded prefix.
+pub mod Laws
+pub from Rattle.core.specs.Text.Utf8 use IsUtf8
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true,
+    ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+abbrev pub Step : Type 0
+Step = ℕ × ℕ × Bytes
+
+abbrev pub Decoded : Type 0
+Decoded = Option (Bytes × ℕ)
+
+-- Mode 0 resumes the string, 14 rejects. Unicode escapes denote scalar values.
+abbrev pub scalar : ℕ → Bool
+scalar n = ltb n 55296 || (leb 57344 n && leb n 1114111)
+
+abbrev pub utf8 : ℕ → Bytes
+utf8 n =
+    cond (ltb n 128) [ n ]
+    (cond (ltb n 2048) [ 192 + n / 64, 128 + n % 64 ]
+    (cond (ltb n 65536) [ 224 + n / 4096, 128 + (n / 64) % 64, 128 + n % 64 ]
+      [ 240 + n / 262144, 128 + (n / 4096) % 64, 128 + (n / 64) % 64, 128 + n % 64 ]))
+
+abbrev pub emit : ℕ → Bytes → Step
+emit n out = cond (scalar n) (0, 0, out ++ utf8 n) (14, 0, out)
+
+abbrev pub digit : ℕ → ℕ
+digit b = cond (leb 48 b && leb b 57) (b - 48)
+    (cond (leb 65 b && leb b 70) (b - 55) (cond (leb 97 b && leb b 102) (b - 87) 16))
+
+-- Modes 20 through 27 expect one through eight hexadecimal digits respectively.
+abbrev pub unicode : ℕ → ℕ → ℕ → Bytes → Step
+unicode mode code b out =
+    let d = digit b in
+    let n = 16 * code + d in
+    cond (leb 16 d || leb 268435456 code) (14, 0, out)
+        (cond (eqb mode 20) (emit n out) (mode - 1, n, out))
+
+abbrev pub simple : ℕ → ℕ
+simple b = cond (eqb b 98) 8 (cond (eqb b 116) 9 (cond (eqb b 110) 10
+    (cond (eqb b 102) 12 (cond (eqb b 114) 13
+    (cond (eqb b 34 || eqb b 92) b 0)))))
+
+abbrev pub blank : ℕ → Bool
+blank b = eqb b 32 || eqb b 9
+
+-- A continuation must cross an actual newline. Mode 5 waits for one,
+-- 6 trims subsequent whitespace, 7 requires the LF after a CR.
+abbrev pub newline : ℕ → Bytes → Step
+newline b out = cond (blank b) (5, 0, out)
+    (cond (eqb b 10) (6, 0, out) (cond (eqb b 13) (7, 0, out) (14, 0, out)))
+
+abbrev pub escape : Bool → ℕ → Bytes → Step
+escape multi b out =
+    cond (eqb b 117) (23, 0, out)
+    (cond (eqb b 85) (27, 0, out)
+    (cond (eqb (simple b) 0) (cond multi (newline b out) (14, 0, out))
+        (0, 0, out ++ [ simple b ])))
+
+-- 8 and 9 defer one or two quotes. 10 through 12 close a multiline
+-- string, preserving up to two adjacent quotes as text. 13 closes a short string.
+abbrev pub ordinary : ℕ → Bool → ℕ → Bytes → Step
+ordinary q multi b out =
+    cond (eqb b q) (cond multi 8 13, 0, out)
+    (cond (eqb q 34 && eqb b 92) (4, 0, out)
+    (cond (multi && eqb b 13) (3, 0, out)
+    (cond (eqb b 9 || (multi && eqb b 10) || (leb 32 b && not (eqb b 127)))
+        (0, 0, out ++ [ b ]) (14, 0, out))))
+
+abbrev pub pending : ℕ → ℕ → ℕ → Bytes → Step
+pending q mode b out =
+    cond (eqb b q) (mode + 1, 0, out)
+        (ordinary q true b (out ++ cond (eqb mode 8) [ q ] [ q, q ]))
+
+-- 1 skips an initial newline. 2, 3 and 7 are distinct CRLF continuations.
+abbrev pub line : ℕ → ℕ → ℕ → Bytes → Step
+line q mode b out =
+    cond (eqb mode 1)
+        (cond (eqb b 10) (0, 0, out)
+            (cond (eqb b 13) (2, 0, out) (ordinary q true b out)))
+    (cond (eqb mode 6)
+        (cond (blank b || eqb b 10) (6, 0, out)
+            (cond (eqb b 13) (7, 0, out) (ordinary q true b out)))
+    (cond (eqb b 10)
+        (cond (eqb mode 7) (6, 0, out)
+            (0, 0, cond (eqb mode 3) (out ++ [ 10 ]) out))
+        (14, 0, out)))
+
+abbrev pub step : ℕ → Bool → ℕ → ℕ → ℕ → Bytes → Step
+step q multi mode code b out =
+    cond (eqb mode 0) (ordinary q multi b out)
+    (cond (eqb mode 4) (escape multi b out)
+    (cond (eqb mode 5) (newline b out)
+    (cond (eqb mode 8 || eqb mode 9) (pending q mode b out)
+    (cond (eqb mode 10 || eqb mode 11) (mode + 1, 0, out ++ [ q ])
+    (cond (eqb mode 12) (14, 0, out)
+    (cond (leb 20 mode) (unicode mode code b out)
+        (line q mode b out)))))))
+
+abbrev pub closed : ℕ → Bool
+closed mode = leb 10 mode && leb mode 13
+
+abbrev pub finished : ℕ → ℕ → ℕ → Bool
+finished q mode b = closed mode && (eqb mode 13 || not (eqb b q))
+
+-- The second component counts bytes that belong to the next token.
+abbrev pub scan : ℕ → Bool → ℕ → ℕ → Bytes → Bytes → Decoded
+scan q multi mode code out [] = cond (closed mode) (Some (out, 0)) None
+scan q multi mode code out (b ∷ bs) =
+    let s = step q multi mode code b out in
+    cond (finished q mode b) (Some (out, length (b ∷ bs)))
+        (cond (eqb s.0 14) None (scan q multi s.0 s.1 s.2 bs))
+
+abbrev pub triple : ℕ → Bytes → Bool
+triple q [] = false
+triple q (b ∷ []) = false
+triple q (b ∷ c ∷ rest) = eqb q b && eqb q c
+
+abbrev pub token : Bool → Bytes → Decoded
+token allow [] = None
+token allow (q ∷ rest) =
+    cond (eqb q 34 || eqb q 39)
+        (cond (triple q rest)
+            (cond allow (scan q true 1 0 [] (drop 2 rest)) None)
+            (scan q false 0 0 [] rest))
+        None
+
+abbrev pub read : Bytes → ℕ → Bool → Decoded
+read input start allow = cond (ltb start (length input)) (token allow (drop start input)) None
+
+abbrev pub Text : Bytes → ℕ → ℕ → Bytes → Type 0
+Text input start end value = IsUtf8 (take (end - start) (drop start input)) × IsUtf8 value

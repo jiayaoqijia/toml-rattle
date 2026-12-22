@@ -4,12 +4,12 @@
     "name": "jiayaoqijia",
     "url": "https://github.com/jiayaoqijia"
   },
-  "description": "Parse and print signed TOML integers with checked Rattle contracts.",
+  "description": "Read TOML 1.0 documents and use checked token and table operations in Rattle. Whole documents are tested.",
   "plugins": [
     {
       "name": "toml-rattle",
       "source": "./",
-      "description": "Parse and print signed TOML integers with checked Rattle contracts."
+      "description": "Read TOML 1.0 documents and use checked token and table operations in Rattle. Whole documents are tested."
     }
   ]
 }

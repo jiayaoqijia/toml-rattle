@@ -1,11 +1,11 @@
 <p align="center"><img src="docs/logo.svg" width="112" alt="Binary digits with a check" /></p>
 <h1 align="center">toml-rattle</h1>
-<p align="center"><strong>Read TOML integers and print a decimal spelling that reads back</strong><br />
-The integer part of <a href="https://docs.rs/toml/1.2.3+spec-1.1.0/toml/value/enum.Value.html">toml 1.2.3</a>
-in <a href="https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56">Rattle</a></p>
+<p align="center"><strong>Read TOML 1.0 configuration files in Rattle</strong><br />
+Document parsing is tested. Token readers and individual table operations have checked proofs.<br />
+No Serde or document writer. Floats keep their decimal spelling. Maximum depth is 256.</p>
 <p align="center">
-  <a href="#formal-verification"><img src="https://img.shields.io/badge/round%20trip-proved-18634b" alt="Round trip proved" /></a>
-  <a href="#tests"><img src="https://img.shields.io/badge/tokens-132893-255da3" alt="132,893 tokens compared" /></a>
+  <a href="#formal-verification"><img src="https://img.shields.io/badge/integer_round_trip-proved-18634b" alt="Integer round trip proved" /></a>
+  <a href="#tests"><img src="https://img.shields.io/badge/toml--test-679_passed-255da3" alt="679 decoder tests passed" /></a>
   <a href="#security"><img src="https://img.shields.io/badge/status-unaudited-orange" alt="Unaudited research" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="GPL-3.0-only" /></a>
 </p>
@@ -18,38 +18,35 @@ in <a href="https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51
 > [!WARNING]
 > This is unaudited research software. Keep it out of production. Rattle is a research preview.
 
-TOML allows `0o00755` and rejects `00755`. The prefix changes both the radix and the rule for leading zeros.
-This library reads one complete integer token into an `i64`. It prints the number in plain decimal.
+`server.port` and `"server.port"` can coexist. The first defines a field inside a table.
+The second names a single key containing a period. Look up each key as it was decoded.
 
 ```rust
-use toml::{from_slice, from_str, to_string};
+use toml_document::{from_str, Value};
 
-assert!(from_slice(b"0xDEAD_beef") == Some(3735928559));
-assert!(from_str("-9_223_372_036_854_775_808") == Some(i64::MIN));
-assert!(from_str("0o00755") == Some(493));
-assert!(from_str("+0b1").is_none());
-assert!(from_str("9223372036854775808").is_none());
+let Ok(doc) = from_str("server.port = 8080\n\"server.port\" = 'local'\n") else { panic!() };
+let server = doc.get(0, "server").unwrap();
+let port = doc.get(server, "port").unwrap();
+assert!(matches!(doc.value(port), Value::Integer(8080)));
+assert!(doc.get(0, "server.port").is_some());
+assert!(from_str("server.port = 8080\n[server]\n").is_err());
 ```
 
-These calls appear in the [example](example/src/main.rt).
+The dotted key already defined `server`, so reopening it with `[server]` fails.
+The [document reader](toml_document/src/lib.rs) preserves insertion order and returns the byte position
+where parsing stopped on an error. The separate [integer API](toml/src/lib.rt) still reads and prints one token.
 
 | Evidence | Scope |
 |:--|:--|
-| Proved | Both parsers agree with the integer model on acceptance, rejection and value. |
-| Proved | Every signed 64-bit integer prints as canonical decimal and reads back exactly. |
-| Tested | Rust comparison of 132,893 tokens, including printed text on every accepted integer. |
-| Reviewed by hand | Correspondence to [TOML 1.1](https://toml.io/en/v1.1.0#integer). |
-
-## Features
-
-- Decimal with optional sign, hexadecimal, octal and binary.
-- Lowercase base prefixes, either case for hex digits and underscores between digits.
-- All `i64` values including −2⁶³. Unrepresentable values fail.
-- No allocation in the parser. Printing returns an owned string.
+| Proved | UTF-8 and quoted string scanning, float syntax and date/time classification against explicit models. |
+| Proved | Table lookup, duplicate-safe insertion and individual path and declaration decisions. |
+| Proved | Signed 64-bit integer parsing, canonical decimal printing and readback. |
+| Tested | Whole documents including table resolution, arrays, comments and duplicate handling. |
+| Reviewed by hand | Correspondence of the models to [TOML 1.0.0](https://toml.io/en/v1.0.0). |
 
 ## Quickstart
 
-Use x86-64 Linux with Git, Cargo, rustup, Python 3 and Bazel 9.3.1. See the
+Use x86-64 Linux with Git, Cargo, rustup, Python 3, curl, gzip and Bazel 9.3.1. See the
 [Rattle build guide](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md).
 If this compiler is already built, start at the second clone in the same parent directory.
 
@@ -63,14 +60,22 @@ git clone https://github.com/jiayaoqijia/toml-rattle.git
 cd toml-rattle
 bazel build //...
 bazel run //example
+bazel run //tests/document_test
+tests/conformance.sh
 mkdir -p tests/vectors
 (cd tests/oracle && cargo run --release -- ../vectors/toml.bin)
 bazel run //tests/vector_test -- "$PWD/tests/vectors/toml.bin"
 ```
 
-The build must exit with status 0. The example prints `255`. Expect `vector_test: 132893 passed, 0 failed`.
+The build must exit with status 0. The integer example prints `255`. Expect 205 valid and 474 invalid
+decoder tests to pass, followed by `vector_test: 132893 passed, 0 failed`. The conformance script
+downloads the pinned Linux x86-64 toml-test archive and checks its SHA-256 digest. To run offline,
+give the script the local path to `toml-test-v2.2.0-linux-amd64.gz` as its only argument.
 
 ## Formal verification
+
+The string scanner proves which bytes it consumed. Its
+caller can still choose the wrong place to start. The full document tests exercise those choices.
 
 The [readback theorem](toml/specs/Laws.antt) connects two specifications. The formatter promises a decimal
 spelling. The parser knows what each byte means. The proof joins these promises for every signed 64-bit value.
@@ -86,7 +91,13 @@ flowchart LR
 
 ### What is proved
 
-- [The parser contracts](toml/src/lib.rt) fix the result on all inputs, including arbitrary byte slices.
+- [String contracts](toml_text/src/lib.rt) relate decoding to a byte scanner, including escapes,
+  multiline delimiters, UTF-8 checks and the offset after a successful read.
+- [Scalar contracts](toml_scalars/src/lib.rt) decide float syntax and classify temporal tokens,
+  including Gregorian month lengths. They do no floating-point conversion.
+- [Table contracts](toml_rules/src/lib.rt) specify lookup by decoded bytes and exactly when insertion
+  changes the entry list. They also check bare key bytes, comment bytes and individual declaration decisions.
+- [The integer parser contracts](toml/src/lib.rt) fix the result on all inputs, including arbitrary byte slices.
 - The [model](toml/specs/Lib.antt) evaluates the entire magnitude with mathematical integers. A proof shows
   that early overflow rejection gives the same result on any remaining suffix.
 - The [example](example/src/main.rt) proves that printing and parsing compose to return the original number.
@@ -97,12 +108,27 @@ flowchart LR
 See [SOUNDNESS.md](SOUNDNESS.md) for the grammar review, proof outline, machine assumptions and resource limits.
 The proof uses the [vendored decimal formatter](itoa/src/lib.rt) and the Rattle library contracts.
 
-### What it took
-
-The [toml](toml) directory has 71 implementation lines, 10 contract lines, 37 model lines and 72 proof lines.
-These counts omit blank lines, comments, the vendored formatter, examples and test drivers.
-
 ## Design
+
+The reader builds an indexed tree. A header starts at the root. Assignments start at the
+current table. The kind of an existing child determines whether a path can continue.
+
+```mermaid
+flowchart LR
+    A["[a.b]"] --> B["Implicit parent a"]
+    B -->|"[a]"| C["Explicit table a"]
+    B -->|"[[a]]"| D["Reject"]
+    E["a.b = 1"] --> F["Dotted table a"]
+    F -->|"a.c = 2"| G["Add sibling c"]
+    F -->|"[a]"| D
+    H["a = { b = 1 }"] --> I["Closed inline table"]
+    I -->|"a.c = 2"| D
+```
+
+Repeated `[[site]]` headers append independent tables. A following `[site.info]` belongs to the
+latest one. A literal array assigned with `site = []` cannot be reopened by a header.
+
+### Integer tokens
 
 Only an unsigned leading zero can introduce a base prefix. Once the radix is known, one loop handles all digits.
 
@@ -128,6 +154,22 @@ An accepted magnitude must end with the flag set. A wide temporary checks the ne
 
 ## API
 
+Use `//toml_document:toml_document` for a complete configuration.
+
+| Operation | Result |
+|:--|:--|
+| `toml_document::parse(&[u8])` or `toml_document::from_str(&str)` | `Result<Document, Error>`. Invalid UTF-8 reports offset zero. |
+| `doc.get(table, key)` | `Option<usize>` for one literal key. Start at root index zero. |
+| `doc.value(index)` | `&Value`. Only use indices from this document. Out-of-range indices panic. |
+| `doc.len()` | Number of nodes, including the root. |
+
+`Value::Table` holds decoded UTF-8 keys and child indices. `Value::Array` holds child indices.
+`String` contains decoded UTF-8 bytes, `Integer` an `i64` and `Boolean` a `bool`. `Float` keeps
+the token without underscores, including special spellings like `-inf`. `Date`, `Time`,
+`LocalDateTime` and `OffsetDateTime` preserve the original bytes.
+
+For one integer token, use `//toml:toml`. Pass the whole token without whitespace.
+
 | Function | Result |
 |:--|:--|
 | `from_slice(&[u8])` | `Option<i64>` for a whole token in bytes |
@@ -140,20 +182,24 @@ The functions above specialize the interface to a single type and collapse error
 
 ## What is missing
 
-No documents, keys, tables, arrays, comments, other TOML types, Serde or error locations.
-The caller must supply exactly one token without surrounding whitespace.
-[The TOML package in rattle-seeds](https://github.com/apenugon/rattle-seeds/tree/93962b78623c50eece71e7803cc2682968bd0d36/toml)
-covers a wider range of document syntax and documents its own proof scope.
+There is no proof of the entire document reader, Serde integration, document writer, editable
+syntax tree, binary float conversion or leap-second schedule check. Document grammar targets 1.0,
+so 1.1-only syntax such as trailing commas in inline tables fails. One leading UTF-8 BOM is accepted.
+Paths are limited to 256 edges, including array elements. Wide tables can take quadratic time.
 
 ## AI skill
 
-[The skill](skills/toml-rattle/SKILL.md) covers integration, token boundaries and use of the contracts.
+[The skill](skills/toml-rattle/SKILL.md) covers document lookup, token boundaries and use of the contracts.
 The [plugin manifest](.claude-plugin/plugin.json) is included.
 
 ## Layout
 
 | Directory | Role |
 |:--|:--|
+| [toml_document](toml_document) | Document reader and typed values |
+| [toml_text](toml_text) | UTF-8 and quoted strings |
+| [toml_scalars](toml_scalars) | Float and temporal syntax |
+| [toml_rules](toml_rules) | Table operations and key and comment rules |
 | [toml/src](toml/src) | Public functions, helpers and contracts |
 | [toml/specs](toml/specs) | Grammar, mathematical value and laws |
 | [toml/proofs](toml/proofs) | Loop invariant and proofs for the executable |
@@ -162,6 +208,14 @@ The [plugin manifest](.claude-plugin/plugin.json) is included.
 | [bench](bench) | Shared timing loop |
 
 ## Tests
+
+The [decoder](tests/decoder/src/main.rs) passed all 679 TOML 1.0 cases in
+[toml-test v2.2.0](https://github.com/toml-lang/toml-test/tree/v2.2.0).
+For 205 valid documents the runner compared typed values. It required rejection of 474 invalid
+documents. There is no encoder run. The [API tests](tests/document_test/src/main.rs) also check
+literal key lookup, repeated tables, malformed bytes and nesting at and beyond the limit.
+
+### Integer comparison
 
 The [generator](tests/oracle/src/main.rs) compares against Rust `toml 1.2.3+spec-1.1.0`.
 Of 132,893 distinct inputs, Rust parsed 29,004 as integers and the remaining 103,889 failed or had another type.
@@ -173,7 +227,16 @@ Separate checks exercise whitespace, comments, high bytes and a long run of sepa
 
 ### Planted bugs
 
-Ten separate changes left open contract or invariant goals under `bazel build //toml`.
+The following independent edits each left an open return contract when built with the
+corresponding `bazel build` target. Each original target built successfully after restoration.
+
+| Target | Examples of rejected changes |
+|:--|:--|
+| `//toml_rules` | Allow DEL in comments, reopen a dotted table, descend into a closed value, assign an existing key |
+| `//toml_text` | Translate a newline escape into a carriage return, allow triple-quoted keys, return the wrong closing offset |
+| `//toml_scalars` | Permit day zero, count 1900 as a leap year, lose the exponent sign, classify a zoned time as local |
+
+The original integer review also left open contract or invariant goals for ten changes under `bazel build //toml`.
 The original and restored versions built successfully.
 
 | Area | Deliberate changes |
@@ -184,6 +247,8 @@ The original and restored versions built successfully.
 | Public API | Read constant text, always format zero |
 
 ## Benchmarks
+
+These measurements cover integer tokens only.
 
 Best of nine runs of 100,000 operations on an AMD EPYC 7B12 Linux guest.
 Each cell reports nanoseconds per parse / print. Printing uses the corresponding integer in canonical decimal.
