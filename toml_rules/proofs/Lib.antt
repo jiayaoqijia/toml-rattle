@@ -3,5 +3,32 @@
 
 from RattleGenerated.Prelude use ThisTarget, true
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+
+pub mod Index
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.core.specs.Traits.Cmp use list_eq
+from RattleGenerated.Prelude use List, None, Some, cond, eqb, ℕ, ◌≡◌
+from std.Path use ap, sym, ◌∙◌
+from Rattle.toml_rules.specs use find, found
+from Rattle.toml_rules.crate.proofs.Index use find-snoc, found-ins
+from Rattle.toml_rules.crate.needs use impl-Table-insert-invariant_of-self-goal
 pub ruleset default_tactic = (auto)
+
+
+pub impl-Table-insert-invariant_of-self : impl-Table-insert-invariant_of-self-goal {𝓁}
+impl-Table-insert-invariant_of-self known =
+    let old = known.args.self.old.entries in
+    let key = known.args.key in
+    let child = known.args.child in
+    let synced = known.ranges.self-invariant.synced in
+    let miss : find old key ≡ None =
+        grind (known.find.ensures.value, known.is_some.ensures.value, known.if-is_some.is, known.as_slice.ensures.value) in
+    let k2 : known.to_vec.result ≡ key = equal_clones _ _ known.to_vec.ensures.value ∙ known.as_slice-2.ensures.value in
+    let ins = known.insert.ensures.value.1 in
+    let index = known.args.self.old.index in
+    record { synced = λ name.
+      ap (found name) ins.1 ∙ found-ins known.to_vec.result child index name ins.0.0.ascends
+        ∙ ap (λ z. cond (list_eq eqb z name) (Some child) (found name index)) k2
+        ∙ ap (λ z. cond (list_eq eqb key name) (Some child) z) (synced name)
+        ∙ sym (find-snoc key child old miss name) ∙ ap (λ z. find z name) (sym known.push.ensures.value) }

@@ -1,0 +1,47 @@
+-- Copyright 2026 The toml-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Lemmas that let a BTreeMap from keys to children stand for `find` over the entries.
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Traits.Cmp use is_eq, list_cmp, list_eq, nat_cmp
+from Rattle.core.specs.Lemmas.Traits.Cmp use text_total
+from Rattle.core.specs.Lemmas.Traits.CmpLists use same_if_list_eq
+from Rattle.std.specs.Collections.BTree use Ascends, altered
+from Rattle.std.specs.Lemmas.Ordered use lookup-inserted
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, refl, true, ℕ, ◌++◌, ◌∷◌, ◌≡◌
+from std.Path use ap, sym, ◌∙◌
+from Rattle.toml_rules.specs use Entries, find, found
+
+pub eq-cmp : (xs ys : List ℕ) → is_eq (list_cmp nat_cmp xs ys) ≡ list_eq eqb ys xs
+eq-cmp [] [] = refl
+eq-cmp [] (_ ∷ _) = refl
+eq-cmp (_ ∷ _) [] = refl
+eq-cmp (x ∷ xs) (y ∷ ys) = grind (eq-cmp xs ys)
+
+pub key-eq : (a b : List ℕ) → list_eq eqb a b ≡ true → a ≡ b
+key-eq a b e = same_if_list_eq eqb a b e (λ x y t. grind only (t))
+
+pub key-swap : (a b c : List ℕ) → list_eq eqb a b ≡ true → list_eq eqb a c ≡ list_eq eqb b c
+key-swap a b c e = ap (λ z. list_eq eqb z c) (key-eq a b e)
+
+pub key-sym : (a b : List ℕ) → list_eq eqb a b ≡ list_eq eqb b a
+key-sym [] [] = refl
+key-sym [] (y ∷ ys) = refl
+key-sym (x ∷ xs) [] = refl
+key-sym (x ∷ xs) (y ∷ ys) = grind (key-sym xs ys)
+
+-- A fresh key put at the end is found only under its own name.
+pub find-snoc : (k : List ℕ) (c : ℕ) (xs : Entries) → find xs k ≡ None
+    → (name : List ℕ) → find (xs ++ [ (k, c) ]) name ≡ cond (list_eq eqb k name) (Some c) (find xs name)
+find-snoc k c [] e name = refl
+find-snoc k c (p ∷ rest) e name =
+    let away : list_eq eqb p.0 k ≡ false = grind (e) in
+    let ih = find-snoc k c rest (grind (e, away)) name in
+    grind (ih, away, key-swap p.0 name k, key-sym name k)
+
+pub found-ins : (k : List ℕ) (n : ℕ) (index : List (List ℕ × ℕ)) (name : List ℕ) → Ascends (list_cmp nat_cmp) index
+    → found name (altered (list_cmp nat_cmp k) (Some (k, n)) (Some n) index)
+      ≡ cond (list_eq eqb k name) (Some n) (found name index)
+found-ins k n index name asc =
+    lookup-inserted text_total k n name index asc ∙ ap (λ b. cond b (Some n) (found name index)) (eq-cmp name k)

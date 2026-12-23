@@ -45,11 +45,15 @@ struct Node {
     value: Value,
     state: u8,
     depth: usize,
+    // For a table, its place in `Document::tables`.
+    keys: usize,
 }
 
 /// Index zero is always the root table. All indices belong to this document.
 pub struct Document {
     nodes: Vec<Node>,
+    // A copy of each table's entries with an index, so that a lookup takes O(log n) comparisons.
+    tables: Vec<toml_rules::Table>,
 }
 
 impl Document {
@@ -69,8 +73,9 @@ impl Document {
 
     fn find(&self, table: usize, key: &[u8]) -> Option<usize> {
         if table >= self.nodes.len() { return None; }
-        if let Value::Table(entries) = self.value(table) {
-            return toml_rules::find(entries, key);
+        let node = &self.nodes[table];
+        if let Value::Table(_) = &node.value {
+            return self.tables[node.keys].find(key);
         }
         None
     }
@@ -78,13 +83,19 @@ impl Document {
     fn add(&mut self, value: Value, state: u8, depth: usize) -> Option<usize> {
         if depth > MAX_DEPTH { return None; }
         let index = self.nodes.len();
-        self.nodes.push(Node { value, state, depth });
+        let keys = self.tables.len();
+        if let Value::Table(_) = &value { self.tables.push(toml_rules::Table::new()); }
+        self.nodes.push(Node { value, state, depth, keys });
         Some(index)
     }
 
     fn link(&mut self, table: usize, key: Vec<u8>, child: usize) -> Option<()> {
-        if let Value::Table(entries) = &mut self.nodes[table].value {
-            if toml_rules::insert(entries, key, child) { return Some(()); }
+        let node = &mut self.nodes[table];
+        if let Value::Table(entries) = &mut node.value {
+            if self.tables[node.keys].insert(key.clone(), child) {
+                entries.push((key, child));
+                return Some(());
+            }
         }
         None
     }
@@ -326,7 +337,7 @@ pub fn parse(input: &[u8]) -> Result<Document, Error> {
     if !toml_text::utf8(input) {
         return Err(Error { offset: 0 });
     }
-    let mut reader = Reader { input, pos: 0, doc: Document { nodes: Vec::new() } };
+    let mut reader = Reader { input, pos: 0, doc: Document { nodes: Vec::new(), tables: Vec::new() } };
     if reader.read().is_none() { return Err(Error { offset: reader.pos }); }
     Ok(reader.doc)
 }

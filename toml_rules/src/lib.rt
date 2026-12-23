@@ -5,6 +5,8 @@
 #![targets("x86_64-linux")]
 #![total]
 
+use std::collections::BTreeMap;
+
 pub fn bare(b: u8) -> bool
     ensures { result ≡ specs.bare b }
 {
@@ -63,4 +65,42 @@ pub fn insert(entries: &mut Vec<(Vec<u8>, usize)>, key: Vec<u8>, child: usize) -
     if find(entries, &key).is_some() { return false; }
     entries.push((key, child));
     true
+}
+
+/// A table's entries with an index from each key to its child, so that a lookup takes O(log n) comparisons.
+#[derive(Drop)]
+pub struct Table {
+    entries: Vec<(Vec<u8>, usize)>,
+    index: BTreeMap<Vec<u8>, usize>,
+    ghost synced: { (name : List ℕ) → specs.found name index ≡ specs.find entries name },
+}
+
+impl Table {
+    pub fn new() -> Table
+        ensures { result.entries ≡ [] }
+    {
+        Table { entries: Vec::new(), index: BTreeMap::new() }
+    }
+
+    /// The same answer as `find` on the entries.
+    pub fn find(&self, key: &[u8]) -> Option<usize>
+        ensures { result ≡ specs.find self.now.entries key.now }
+    {
+        let k = key.to_vec();
+        match self.index.get(&k) {
+            Some(&c) => Some(c),
+            None => None,
+        }
+    }
+
+    /// The same change to the entries as `insert`.
+    pub fn insert(&mut self, key: Vec<u8>, child: usize) -> bool
+        ensures accepted { result ≡ specs.fresh self.old.entries key }
+        ensures contents { self.new.entries ≡ cond result (self.old.entries ++ [ (key, child) ]) self.old.entries }
+    {
+        if self.find(key.as_slice()).is_some() { return false; }
+        let _ = self.index.insert(key.as_slice().to_vec(), child);
+        self.entries.push((key, child));
+        true
+    }
 }

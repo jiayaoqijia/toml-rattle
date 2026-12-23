@@ -14,7 +14,7 @@ The decision to call a component, and the choice of input span and table state, 
 | [Float](toml_scalars/specs/Lib.antt) | A finite state machine recognizes signed special values and decimal forms with a fraction or exponent. The result says nothing about rounding or representability. |
 | [Dates and times](toml_scalars/specs/Lib.antt) | The classifier checks Gregorian dates, clock fields, optional fractional seconds and offsets. It recognizes second 60 syntactically without checking a leap-second schedule. |
 | [Keys and comments](toml_rules/specs/Lib.antt) | Bare key bytes are ASCII letters, digits, hyphen and underscore. A comment body permits tab and excludes the other C0 controls and DEL. The caller validates UTF-8 and handles line endings. |
-| [Table operations](toml_rules/src/lib.rt) | Lookup returns the first match on decoded bytes. Insert succeeds exactly on a fresh key, appending the pair on success and preserving the whole entry list on failure. The path and declaration functions implement the local state transitions in the model. |
+| [Table operations](toml_rules/src/lib.rt) | Lookup returns the first match on decoded bytes. Insert succeeds exactly on a fresh key, appending the pair on success and preserving the whole entry list on failure. The path and declaration functions implement the local state transitions in the model. The reader uses `Table`, whose `find` and `insert` have the same contracts, kept by an index that a ghost invariant ties to the entries. |
 
 The [reader](toml_document/src/lib.rs) handles the surrounding grammar. Header prefixes can introduce
 implicit tables. A later single header can promote an implicit table exactly once. A dotted assignment
