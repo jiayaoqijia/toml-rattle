@@ -5,7 +5,8 @@
 from RattleGenerated.Prelude use
     Bool, cond, eqb, leb, ℕ, ◌&&◌, ◌||◌
 from RattleGenerated.Prelude use List, None, Option, Some, [], false, true, ◌∷◌
-from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.core.specs.Traits.Cmp use list_cmp, list_eq, nat_cmp
+from Rattle.std.specs.Collections.BTree use lookup
 
 
 abbrev pub bare : ℕ → Bool
@@ -50,3 +51,7 @@ find (entry ∷ rest) key =
 
 abbrev pub fresh : Entries → List ℕ → Bool
 fresh entries key = elim (find entries key) [ | None ↦ true | Some _ ↦ false ]
+
+-- The child that an index from keys to children gives for a key.
+abbrev pub found : List ℕ → List (List ℕ × ℕ) → Option ℕ
+found k index = lookup (list_cmp nat_cmp k) index

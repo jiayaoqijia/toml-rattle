@@ -96,7 +96,8 @@ flowchart LR
 - [Scalar contracts](toml_scalars/src/lib.rt) decide float syntax and classify temporal tokens,
   including Gregorian month lengths. They do no floating-point conversion.
 - [Table contracts](toml_rules/src/lib.rt) specify lookup by decoded bytes and exactly when insertion
-  changes the entry list. They also check bare key bytes, comment bytes and individual declaration decisions.
+  changes the entry list. `Table` gives the same answers through a `BTreeMap` index, proved to stay in step with
+  the entries. They also check bare key bytes, comment bytes and individual declaration decisions.
 - [The integer parser contracts](toml/src/lib.rt) fix the result on all inputs, including arbitrary byte slices.
 - The [model](toml/specs/Lib.antt) evaluates the entire magnitude with mathematical integers. A proof shows
   that early overflow rejection gives the same result on any remaining suffix.
@@ -125,7 +126,8 @@ flowchart LR
     I -->|"a.c = 2"| D
 ```
 
-Repeated `[[site]]` headers append independent tables. A following `[site.info]` belongs to the
+Each table keeps its entries in insertion order with an index from key to child, so a lookup takes O(log n)
+comparisons. Repeated `[[site]]` headers append independent tables. A following `[site.info]` belongs to the
 latest one. A literal array assigned with `site = []` cannot be reopened by a header.
 
 ### Integer tokens
@@ -185,7 +187,7 @@ The functions above specialize the interface to a single type and collapse error
 There is no proof of the entire document reader, Serde integration, document writer, editable
 syntax tree, binary float conversion or leap-second schedule check. Document grammar targets 1.0,
 so 1.1-only syntax such as trailing commas in inline tables fails. One leading UTF-8 BOM is accepted.
-Paths are limited to 256 edges, including array elements. Wide tables can take quadratic time.
+Paths are limited to 256 edges, including array elements.
 
 ## AI skill
 
@@ -205,7 +207,7 @@ The [plugin manifest](.claude-plugin/plugin.json) is included.
 | [toml/proofs](toml/proofs) | Loop invariant and proofs for the executable |
 | [itoa](itoa) | Vendored decimal formatter |
 | [tests](tests) | Rust reference and Rattle driver |
-| [bench](bench) | Shared timing loop |
+| [bench](bench) | Shared timing loop, and the [growth](bench/growth) drivers |
 
 ## Tests
 
@@ -248,7 +250,7 @@ The original and restored versions built successfully.
 
 ## Benchmarks
 
-These measurements cover integer tokens only.
+The first table covers integer tokens only.
 
 Best of nine runs of 100,000 operations on an AMD EPYC 7B12 Linux guest.
 Each cell reports nanoseconds per parse / print. Printing uses the corresponding integer in canonical decimal.
@@ -266,6 +268,38 @@ value and uses its display implementation. This comparison includes that extra w
 bazel run //bench
 (cd bench/rust && cargo run --release)
 (cd bench/rust && RUSTFLAGS="-C target-feature=+avx2" cargo run --release)
+```
+
+### Growth
+
+Each row times `toml_document::from_str` on one shape at n, 2n and 4n copies, best of three runs of the best of seven.
+The ratio is the 4n time over the 2n time, so 2.0 means linear. The [crate](bench/growth/rust) parses the same inputs
+into `toml::Table`. Both ran pinned to one core of an x86-64 Linux guest with `taskset -c 30`, while other jobs ran.
+`/proc/loadavg` read between 8 and 21.
+
+| Shape | n | n (ms) | 2n (ms) | 4n (ms) | Ratio | Crate ratio |
+|:--|--:|--:|--:|--:|--:|--:|
+| Many keys, `kN = 1` lines | 2,048 keys | 1.15 | 2.47 | 5.07 | 2.05 | 2.01 |
+| Many tables, `[tN]` with one key each | 2,048 tables | 1.70 | 3.48 | 7.34 | 2.11 | 2.87 |
+| Many array tables, `[[t]]` with one key each | 16,384 tables | 6.40 | 16.09 | 34.68 | 2.15 | 2.42 |
+| Inline table, `a = {kN = 1, ...}` | 2,048 keys | 1.15 | 2.42 | 4.96 | 2.05 | 2.16 |
+| Dotted key depth, `a.b.b... = 1` | 32 parts | 0.007 | 0.013 | 0.026 | 1.97 | stops at 128 |
+| Header depth, `[a.b.b...]` | 31 parts | 0.007 | 0.013 | 0.026 | 1.94 | stops at 128 |
+| Inline table depth, `a = {b = {b = ...}}` | 31 levels | 0.007 | 0.014 | 0.028 | 1.95 | stops at 128 |
+| Headers sharing a 101-part prefix | 1,024 headers | 7.23 | 14.71 | 29.82 | 2.03 | 1.90 |
+| Long array, `a = [1, 1, ...]` | 32,768 items | 1.60 | 3.04 | 8.03 | 2.64 | 2.16 |
+| Long string | 1 MiB | 5.29 | 10.55 | 21.44 | 2.03 | 2.05 |
+| Many escapes, `"\n\u0061..."` | 256 Ki pairs | 6.52 | 13.14 | 26.96 | 2.05 | 2.01 |
+
+Before this change the many keys, many tables and inline table rows had a ratio of 4.6, from 9 ms at n. Each table now
+also keeps an index, so a table with few keys costs more: 16,384 array tables took 2.7 ms before. The long array row had
+the same ratio before, and its 8n time over its 4n time is 2.2. Depth stops at 256 edges, so the depth rows end at 8n.
+They copy nothing per level and stay linear, though 32 levels took 2 µs before. The shared prefix row had a ratio of 3.4
+before.
+
+```bash
+bazel run //bench/growth
+(cd bench/growth/rust && cargo run --release)
 ```
 
 ## FAQ
